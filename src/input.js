@@ -13,6 +13,8 @@ const DEADZONE = 3;        // 死區（度），與 WS 一致
 const STICK_RADIUS = 60;   // 虛擬搖桿滿量位移（CSS px）
 const DEFAULT_WS_PORT = 8765;
 const DEFAULT_RECONNECT_MS = 2000;
+const CALIBRATE_WINDOW_MS = 500;  // 校正零點取最近這段時間的平均
+const CALIBRATE_MIN_SAMPLES = 3;  // 樣本太少（感測器沒在送資料）就不校正
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const deadzone = value => (Math.abs(value) <= DEADZONE ? 0 : value);
@@ -49,6 +51,9 @@ export function createInput({
   let state = 'disconnected';
   let raw = null;
   let socketInput = null;
+  // 感測器零點：開始遊戲當下的姿態當作搖桿中心，之後的指令是相對於它的變化量。
+  const samples = [];                       // 最近的換算結果（含時間）
+  let zero = { pitch: 0, roll: 0, yaw: 0 };
 
   // ---- 觸控搖桿狀態：只追蹤第一指 ----
   const touch = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
@@ -61,6 +66,10 @@ export function createInput({
     if (typeof Element !== 'undefined' && event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
     if (enabled) event.preventDefault();
     pressed.add(event.code);
+  });
+  // 按 C：以目前感測器姿態重新校正零點（遊戲中也可用）
+  win.addEventListener('keydown', event => {
+    if (event.code === 'KeyC' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) api.calibrate();
   });
   win.addEventListener('keyup', event => pressed.delete(event.code));
   win.addEventListener('blur', () => pressed.clear());
@@ -208,6 +217,7 @@ export function createInput({
       if (message && message._timeout === true) {
         raw = null;
         socketInput = null;
+        samples.length = 0;
         return;
       }
       // 換算（偏移、公式）在 sensor-map.js；回傳 null 代表這則資料不適用，直接忽略。
@@ -221,10 +231,13 @@ export function createInput({
 
       const { pitch, yaw, roll } = mapped;
       raw = { pitch, yaw, roll };
-      // 保留原始值給 HUD，飛行指令另外套用死區與限幅。
+      const stamp = now();
+      samples.push({ t: stamp, pitch, yaw, roll });
+      while (samples.length && stamp - samples[0].t > 2 * CALIBRATE_WINDOW_MS) samples.shift();
+      // 保留原始值給 HUD；飛行指令是「相對零點」的變化量，再套用死區與限幅。
       socketInput = {};
       for (const axis of AXES) {
-        const value = raw[axis];
+        const value = raw[axis] - zero[axis];
         socketInput[axis] = Math.abs(value) <= 3 ? 0 : Math.max(-90, Math.min(90, value));
       }
     });
@@ -232,7 +245,7 @@ export function createInput({
 
   if (useSocket) void startSocket();
 
-  return {
+  const api = {
     get() {
       const time = now();
       const dt = Math.min((time - lastFrame) / 1000, 0.05);
@@ -254,6 +267,20 @@ export function createInput({
       }
       return { ...smoothed };
     },
+    /**
+     * 以最近 0.5 秒的感測器平均姿態作為零點（搖桿中心）。
+     * 回傳 true 表示已校正；沒有感測器資料時回傳 false 並保留原零點。
+     */
+    calibrate() {
+      const time = now();
+      const recent = samples.filter(sample => time - sample.t <= CALIBRATE_WINDOW_MS);
+      if (recent.length < CALIBRATE_MIN_SAMPLES) return false;
+      for (const axis of AXES) {
+        zero[axis] = recent.reduce((sum, sample) => sum + sample[axis], 0) / recent.length;
+      }
+      socketInput = { pitch: 0, yaw: 0, roll: 0 };
+      return true;
+    },
     wsState: () => state,
     wsRaw: () => raw,
     setEnabled(value) {
@@ -266,4 +293,5 @@ export function createInput({
       }
     },
   };
+  return api;
 }

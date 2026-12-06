@@ -143,3 +143,21 @@ test('原始電壓經 sensor-map 換算；逾時訊息歸零；不適用的資�
   send({ _timeout: true });
   assert.equal(harness.input.wsRaw(), null);
 });
+
+test('calibrate 以最近樣本平均為零點，之後只回報相對變化；無資料時不校正', async () => {
+  const harness = await createHarness({ config: { ws_port: 8765 } });
+  const socket = harness.sockets[0];
+  const send = data => socket.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(data) }));
+  assert.equal(harness.input.calibrate(), false, '沒有資料不可校正');
+  const tilt = { x: 1.7, y: 1.6, z: 1.93, gyro: 1.35 }; // 板子握在抬頭約 10° 的姿勢
+  for (let i = 0; i < 5; i++) send(tilt);
+  const held = harness.input.wsRaw();
+  assert.ok(held.pitch > 5);
+  assert.equal(harness.input.calibrate(), true);
+  send(tilt);
+  assert.equal(harness.input.get().pitch, 0, '校正後同一姿勢視為中立');
+  send({ x: 1.8, y: 1.6, z: 1.93, gyro: 1.35 }); // 再多抬頭一些
+  assert.ok(harness.input.wsRaw().pitch > held.pitch);
+  send({ _timeout: true });
+  assert.equal(harness.input.calibrate(), false, '逾時後樣本已清空');
+});

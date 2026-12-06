@@ -100,6 +100,7 @@ function startGame(key) {
   world.setFov(fov);
   world.setShield(shield);
   state = 'play';
+  input.calibrate?.(); // 以開始當下的感測器姿態作為零點
   input.setEnabled(true);
   ui.showScreen('play');
   updateHud(difficulty.baseSpeed);
