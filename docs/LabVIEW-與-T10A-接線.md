@@ -42,7 +42,7 @@ T-10A（USB-6008）──DAQmx──▶ LabVIEW ──UDP 127.0.0.1:5005──�
 │ UDP Open（Local Port = 0）──▶ 取得 connection ID        │
 └─────────────────────────────────────────────────────────┘
 ┌ While 迴圈（每 20 ms 一次）──────────────────────────────┐
-│ DAQmx Read（Analog 1D DBL 1Chan NSamp 或 2D，取最新 1 筆）│
+│ DAQmx Read（Analog 1D DBL NChan 1Samp，或 2D DBL NChan NSamp 取最新 1 筆）│
 │ 取出 4 個值，順序：ai4(X), ai5(Y), ai6(Z), ai1(Gyro)     │
 │ Format Into String   格式：%.;%.4f,%.4f,%.4f,%.4f        │
 │ UDP Write（Connection ID, Address=127.0.0.1, Port=5005） │

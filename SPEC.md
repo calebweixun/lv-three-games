@@ -28,11 +28,11 @@ Three.js：`import * as THREE from 'three'`，index.html 的 importmap 指向
 ## 輸入契約（src/input.js）
 
 ```js
-export function createInput(options?) -> {   // options 僅供測試注入
+export function createInput(options?) -> {   // options：onCalibrate(ok) 為正式用回呼，其餘僅供測試注入
   get(): { pitch, yaw, roll },   // 已平滑；單位「度」，範圍 -90..90
   wsState(): 'connected'|'connecting'|'disconnected',
   wsRaw(): { pitch, yaw, roll } | null,  // 最後一筆經 sensor-map 換算後的 WS 值（供燈號區顯示）；逾時為 null
-  calibrate(): boolean,          // 以最近 0.5 秒平均姿態為感測器零點；無資料回傳 false
+  calibrate(): boolean,          // 以最近 0.5 秒（至少 3 筆）平均姿態為感測器零點；樣本不足回傳 false
   setEnabled(bool),              // false 時 get() 回傳 0,0,0（主畫面忽略輸入）
 }
 ```
@@ -189,5 +189,5 @@ export function storageMode() -> 'server'|'local'
 
 ## 附錄：亂流與飛彈頻率（難度表）
 
-- `DIFFICULTY[*].turbulence`：`{minGap, maxGap, duration, strength}`。簡單為 `null`（無亂流）；普通每 12～20 秒一陣、6 秒、推擠強度 10；困難每 7～11 秒一陣、9 秒、強度 16。亂流同時：霧拉近變灰、天空與光線變暗（`world.setStorm(level, fogFar)`，普通 fogFar 150、困難 105）、操控靈敏度降低（`sluggish` 普通 0.3、困難 0.5）、每 0.7～1.6 秒一次突發猛推（`kick`）。亂流期間 `audio.setStorm(level)` 播放循環噪音（低頻轟隆聲＋忽強忽弱的風聲），隨淡入淡出變化，暫停或結束時關閉。亂流期間飛機被兩組不同頻率的正弦推擠（x 為主、y 約 0.7 倍），伴隨側傾與鏡頭抖動，前後 0.6 秒淡入淡出，開始時顯示「⚠ 亂流來襲！」。
+- `DIFFICULTY[*].turbulence`：`{minGap, maxGap, duration, strength, sluggish, kick, fogFar}`。簡單為 `null`（無亂流）；普通每 12～20 秒一陣、6 秒、推擠強度 10；困難每 7～11 秒一陣、9 秒、強度 16。亂流同時：霧拉近變灰、天空與光線變暗（`world.setStorm(level, fogFar)`，普通 fogFar 150、困難 105）、操控靈敏度降低（`sluggish` 普通 0.3、困難 0.5）、每 0.7～1.6 秒一次突發猛推（`kick`）。亂流期間 `audio.setStorm(level)` 播放循環噪音（低頻轟隆聲＋忽強忽弱的風聲），隨淡入淡出變化，暫停或結束時關閉。亂流期間飛機被兩組不同頻率的正弦推擠（x 為主、y 約 0.7 倍），伴隨側傾與鏡頭抖動，前後 0.6 秒淡入淡出，開始時顯示「⚠ 亂流來襲！」。
 - 飛彈機率（`startMissile`→`maxMissile`）：簡單 0.2→0.45、普通 0.35→0.65、困難 0.5→0.8；`salvo` 為連射機率（再多一顆稍後 18 單位出現的飛彈）：簡單 0.1、普通 0.3、困難 0.5。

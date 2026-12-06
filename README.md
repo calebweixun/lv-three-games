@@ -60,7 +60,7 @@
 ### 規則
 
 - **血量**：簡單 5 顆心、普通 3 顆、困難 2 顆。被撞到扣 1 顆並有 1.5 秒無敵（閃爍）；血量歸零遊戲結束。
-- **道具**：⭐ 金幣（+500 分）、🔵 渦輪環（5 秒加速、分數加倍）、🟢 護盾（擋一次撞擊）、❤️ 愛心（回 1 顆血，血量不滿才會出現）。
+- **道具**：⭐ 金幣（+500 分）、🔵 渦輪環（5 秒加速、時間分數加倍）、🟢 護盾（擋一次撞擊）、❤️ 愛心（回 1 顆血，血量不滿才會出現）。
 - **障礙**：烏雲（會閃電）、熱氣球（左右擺動）、岩石、鳥群、**追蹤飛彈**。
 - **追蹤飛彈**：會朝你目前位置轉向，快撞到前 0.8 秒才鎖定方向，所以要在最後一刻橫移閃開。**停在原地不動也會被派飛彈追**，無法掛機。
 - **亂流**（普通起）：天色變灰、視線變差、機身被亂推、操控變遲鈍並伴隨雜訊聲；困難更頻繁、更久、更猛。簡單沒有亂流。
@@ -136,7 +136,7 @@ fields：["x","y","z","button","mode"]
   "udp_port": 5005,
   "http_port": 8765,
   "timeout_ms": 250,
-  "allowed_origins": ["http://localhost:8765", "https://calebweixun.github.io"],
+  "allowed_origins": ["http://localhost:8765", "http://127.0.0.1:8765", "https://calebweixun.github.io"],
   "static_dir": "",
   "fields": ["x", "y", "z", "gyro"],
   "log_level": "info",
@@ -240,13 +240,13 @@ export function mapSensor(data) { /* 輸入中繼器的一則資料，回傳 { p
 | `GYRO_OFFSET`、`GYRO_GAIN` | 陀螺儀靜止電壓與縮放 |
 | `YAW_SCALE` | 陀螺儀轉成「左右移動」指令的倍率；負值反轉 |
 
-若 LabVIEW 直接送 `{"pitch":..,"roll":..,"yaw":..}`，遊戲會直接使用，不經換算。檔案內有布林／字串／陣列欄位的使用範例。
+若收到的資料已含數值的 `pitch`、`roll`、`yaw`（例如把 `fields` 設為這三欄，或由其他程式送 JSON），遊戲會直接使用，不經換算。檔案內有布林／字串／陣列欄位的使用範例。
 
 ## 疑難排解
 
 | 現象 | 原因與處理 |
 |---|---|
-| 雙擊 `LabRelay.exe` 閃退 | 舊版會閃退；v1.1.0 起錯誤會停住顯示。最常見是 8765 埠被占用——改 `http_port`，網址加 `?wsp=新埠` |
+| 雙擊 `LabRelay.exe` 閃退 | 舊版（v1.0.0）會閃退；新版錯誤會停住顯示。最常見是 8765 埠被占用——改 `http_port`，網址加 `?wsp=新埠` |
 | 遊戲的 WS 燈號不亮 | 中繼器沒開、埠不一致（`?wsp=`）、`allowed_origins` 沒有網頁來源（看中繼器記錄的「拒絕 WebSocket 連線」）、用了 Safari |
 | 狀態頁一直「等待資料」 | LabVIEW 沒送到 `127.0.0.1:5005`；UDP Open 要放迴圈外；檢查防火牆 |
 | 錯誤封包數增加 | 狀態頁顯示原因；常見是欄位數與 `fields` 不符、小數點用了逗號（Format Into String 用 `%.;`） |
@@ -289,7 +289,7 @@ python -m http.server 8000       # 或 npx serve、VS Code Live Server
 ### 測試
 
 ```powershell
-Get-ChildItem src*.js | ForEach-Object { node --check $_.FullName }   # 語法檢查
+Get-ChildItem src/*.js | ForEach-Object { node --check $_.FullName }   # 語法檢查
 node --experimental-vm-modules tests/game-v2.test.mjs               # 難度、生成、飛彈、防掛機
 node --experimental-vm-modules tests/config-ws.test.mjs             # WebSocket 設定、換算、零點校正
 node relay/tools/e2e.mjs                                            # 中繼器端對端（用暫存副本與 15005／18080 埠）
@@ -308,7 +308,7 @@ go build -ldflags="-s -w" -o dist/LabRelay.exe .
 
 ### 技術細節
 
-- **Three.js 0.160.0**，以 importmap 從 CDN 載入；座標：飛機固定在原點朝 −Z，世界往 +Z 移動；碰撞為球形距離（含高速的掃掠檢測）。
+- **Three.js 0.160.0**，以 importmap 從 CDN 載入；座標：飛機固定在 z = 0、朝 −Z 前進（在 X/Y 平面上移動），世界往 +Z 移動；碰撞為球形距離（含高速的掃掠檢測）。
 - **輸入合併**：三個來源各自換成 pitch／yaw／roll 指令（度），每軸取絕對值最大者，再以指數平滑；預設死區 3°。`yaw` 是「左右移動指令」而不是航向角。
 - **連線設定優先順序**：`?wsp=埠` > `?ws=完整網址` > `config.json` 的 `ws_url` > `ws_port` > 預設 `ws://localhost:8765/`。
 - **效能**：粒子池、模型共用幾何與材質；行動裝置自動關閉抗鋸齒並限制像素比。

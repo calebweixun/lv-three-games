@@ -33,7 +33,7 @@ let timedOut = true;      // 中繼器通知 LabVIEW 停止送資料時為 true
 function connect() {
   const ws = new WebSocket(URL_WS);
   ws.onopen = () => setStatus(true);
-  ws.onclose = () => { setStatus(false); setTimeout(connect, 2000); };
+  ws.onclose = () => { setStatus(false); timedOut = true; setTimeout(connect, 2000); };   // 斷線也要歸零
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg._timeout) { timedOut = true; return; }   // 感測器離線
@@ -49,7 +49,7 @@ function setStatus(on) {
 connect();
 
 // ============ 3. 換算：電壓 → 傾斜角（這一段就是「你的遊戲邏輯」） ============
-// 加速規接 X、Y、Z 三軸，水平靜止約 1.6 V；用重力方向算傾角。
+// 加速規三軸的零偏（0 g）約 1.6 V（水平靜止時 X、Y 約 1.6 V，Z 受重力約 1.93 V）；用重力方向算傾角。
 function toAngles(d) {
   const ax = d.x - 1.6, ay = d.y - 1.6, az = d.z - 1.6;
   const deg = 180 / Math.PI;
@@ -61,6 +61,7 @@ addEventListener('keydown', (e) => {
 });
 
 // ============ 4. 遊戲迴圈：小球依傾角移動 ============
+const clamp = (v) => Math.max(-1, Math.min(1, v));   // 限制在 -1～1
 const keys = new Set();
 addEventListener('keydown', (e) => keys.add(e.code));
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -73,8 +74,8 @@ function frame() {
   let vx = 0, vy = 0;
   if (data && !timedOut) {
     const a = toAngles(data);
-    vx = (a.roll - zero.roll) / 45;           // 傾斜 45° 為滿速
-    vy = (a.pitch - zero.pitch) / 45;
+    vx = clamp((a.roll - zero.roll) / 45);    // 傾斜 45° 為滿速
+    vy = clamp((a.pitch - zero.pitch) / 45);
     if (Math.abs(vx) < 0.07) vx = 0;          // 死區：太小的角度忽略
     if (Math.abs(vy) < 0.07) vy = 0;
   }
