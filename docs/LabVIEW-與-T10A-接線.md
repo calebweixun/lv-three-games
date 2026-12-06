@@ -66,7 +66,7 @@ T-10A（USB-6008）──DAQmx──▶ LabVIEW ──UDP 127.0.0.1:5005──�
 
 在 LabVIEW 放四個旋鈕（0～3.3），接到 Format Into String，一樣能驅動遊戲，適合先驗證 UDP→網頁這段。
 
-## 3. 想送布林、字串、陣列？
+## 3. 想送布林或字串？
 
 CSV 的每一格會自動辨識型別：
 
@@ -79,13 +79,7 @@ CSV 的每一格會自動辨識型別：
 
 例如按鈕（Active Low，按下為 False，建議在 LabVIEW 先反相成「按下 = true」）可以加進欄位：`relay.json` 的 `fields` 改 `["x","y","z","gyro","button"]`，封包 `1.6000,1.6000,1.9300,1.3500,true`。
 
-需要陣列或巢狀結構時改送 JSON（用 LabVIEW 的 **Flatten To JSON**，或自己組字串）：
-
-```json
-{"axes":[1.6,1.6,1.93],"button":false,"mode":"boost"}
-```
-
-以 `{` 或 `[` 開頭的封包會被驗證後原樣轉送，不使用 `fields`。
+LabVIEW 端**一律只送 CSV 字串**，不需要產生 JSON。需要「一組數值」時，直接多送幾欄並在 `fields` 各自命名（例如 `"a0","a1","a2"`），網頁端再自己組成陣列。
 
 ## 4. 不接硬體先測試
 

@@ -26,7 +26,7 @@
 
 - **純靜態網頁**：沒有 npm、沒有打包工具，Three.js 以 CDN 載入；學校電腦（有還原卡）也只要開瀏覽器。
 - **三種操控**：鍵盤、手機觸控搖桿、T-10A 體感（WebSocket）。三者可同時使用，每個軸取幅度最大者。
-- **彈性的中繼器 LabRelay**：LabVIEW 用 UDP 送資料，LabRelay 原樣轉成 WebSocket JSON；數字、布林、字串、陣列都能傳，欄位名稱可自訂，完整除錯記錄。
+- **彈性的中繼器 LabRelay**：LabVIEW 用 UDP 送資料，LabRelay 原樣轉成 WebSocket JSON；CSV 的數字、布林、字串自動辨識，欄位名稱可自訂，完整除錯記錄。
 - **換算在網頁**：偏移、增益、公式都寫在網頁 JavaScript，改公式不必動中繼器。
 - **可擴充**：附最小範例（單一 HTML 檔）與模擬器，沒有硬體也能開發。
 - 遊戲本身：3 種難度、血量與道具、追蹤飛彈、亂流天氣、暫停、零點校正、本機排行榜。
@@ -34,7 +34,7 @@
 ## 系統架構
 
 ```
- ┌─────────┐  DAQmx   ┌──────────┐   UDP（CSV 或 JSON）   ┌──────────┐  WebSocket JSON   ┌──────────────┐
+ ┌─────────┐  DAQmx   ┌──────────┐   UDP（CSV 字串）   ┌──────────┐  WebSocket JSON   ┌──────────────┐
  │  T-10A  │ ───────▶ │ LabVIEW  │ ─────────────────────▶ │ LabRelay │ ────────────────▶ │  網頁（JS）   │
  │ 加速規  │   USB    │ 每 20ms  │  127.0.0.1:5005        │ 只轉送   │  ws://localhost   │ 換算＋遊戲邏輯│
  │ 陀螺儀  │          │ 讀取送出 │                        │ 不換算   │  :8765            │              │
@@ -123,11 +123,7 @@ fields：["x","y","z","button","mode"]
 | 空白 | `null` |
 | 其他 | 字串（可用雙引號包含逗號） |
 
-**JSON**（陣列、巢狀）：以 `{` 或 `[` 開頭，驗證後原樣轉送，不使用 `fields`。
-
-```
-{"axes":[1.6,1.6,1.93],"button":false,"mode":"boost"}
-```
+**JSON**（進階，非 LabVIEW 用途）：LabVIEW 一律送上面的 CSV 字串，不需要產生 JSON。中繼器另外也接受以 `{` 或 `[` 開頭的 JSON 封包並原樣轉送（不使用 `fields`），方便其他程式（例如 Python 腳本）送入陣列或巢狀資料。
 
 **逾時**：超過 `timeout_ms` 沒收到有效封包，網頁會收到一次 `{"_timeout":true}`（保留名稱）。
 
@@ -320,4 +316,10 @@ go build -ldflags="-s -w" -o dist/LabRelay.exe .
 
 ---
 
-課程用專案。歡迎修改後做成自己的遊戲；若發現問題，請開 Issue。
+## 授權
+
+本專案以 [MIT 授權](LICENSE) 釋出：可自由使用、修改、散布與用於課程，請保留版權聲明。
+
+使用到的第三方元件：[Three.js](https://threejs.org/)（MIT，執行時由 CDN 載入）、[gorilla/websocket](https://github.com/gorilla/websocket)（BSD-2-Clause，編譯進 `LabRelay.exe`）。
+
+課程用專案，歡迎修改後做成自己的遊戲；若發現問題，請開 Issue。
