@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>最小範例：T-10A 控制小球</title>
+<style>
+  body { margin: 0; font-family: system-ui, "Microsoft JhengHei", sans-serif; background: #12202b; color: #eaf4ff; }
+  header { padding: .6rem 1rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+  #dot { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; background: #d64545; }
+  #dot.on { background: #3ecf8e; }
+  pre { margin: 0; font-size: .85rem; color: #9fc3e0; }
+  canvas { display: block; width: 100%; height: calc(100vh - 6rem); background: #1b3347; }
+</style>
+</head>
+<body>
+<header>
+  <strong>最小範例</strong>
+  <span><span id="dot"></span> <span id="status">未連線</span></span>
+  <span>按 <kbd>C</kbd> 校正零點，方向鍵／WASD 也可操控</span>
+  <pre id="raw">（尚未收到資料）</pre>
+</header>
+<canvas id="c"></canvas>
+
+<script>
+// ============ 1. 連線設定（網址加 ?wsp=8766 可換埠，與本遊戲相同） ============
+const port = new URLSearchParams(location.search).get('wsp') || '8765';
+const URL_WS = `ws://localhost:${port}/`;
+
+// ============ 2. 接收中繼器的資料（資料格式由 LabVIEW 與 relay.json 的 fields 決定） ============
+let data = null;          // 最新一則資料，例如 {x:1.6, y:1.6, z:1.93, gyro:1.35}
+let timedOut = true;      // 中繼器通知 LabVIEW 停止送資料時為 true
+function connect() {
+  const ws = new WebSocket(URL_WS);
+  ws.onopen = () => setStatus(true);
+  ws.onclose = () => { setStatus(false); setTimeout(connect, 2000); };
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg._timeout) { timedOut = true; return; }   // 感測器離線
+    timedOut = false;
+    data = msg;
+    document.getElementById('raw').textContent = JSON.stringify(msg);
+  };
+}
+function setStatus(on) {
+  document.getElementById('dot').className = on ? 'on' : '';
+  document.getElementById('status').textContent = on ? '已連線' : '未連線（重試中）';
+}
+connect();
+
+// ============ 3. 換算：電壓 → 傾斜角（這一段就是「你的遊戲邏輯」） ============
+// 加速規接 X、Y、Z 三軸，水平靜止約 1.6 V；用重力方向算傾角。
+function toAngles(d) {
+  const ax = d.x - 1.6, ay = d.y - 1.6, az = d.z - 1.6;
+  const deg = 180 / Math.PI;
+  return { pitch: Math.atan2(ax, Math.hypot(ay, az)) * deg, roll: Math.atan2(ay, az) * deg };
+}
+let zero = { pitch: 0, roll: 0 };             // 零點：按 C 以目前姿態當中心
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyC' && data && !timedOut) zero = toAngles(data);
+});
+
+// ============ 4. 遊戲迴圈：小球依傾角移動 ============
+const keys = new Set();
+addEventListener('keydown', (e) => keys.add(e.code));
+addEventListener('keyup', (e) => keys.delete(e.code));
+const canvas = document.getElementById('c');
+const g = canvas.getContext('2d');
+const ball = { x: 0.5, y: 0.5 };              // 0～1 的相對位置
+
+function frame() {
+  canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight;
+  let vx = 0, vy = 0;
+  if (data && !timedOut) {
+    const a = toAngles(data);
+    vx = (a.roll - zero.roll) / 45;           // 傾斜 45° 為滿速
+    vy = (a.pitch - zero.pitch) / 45;
+    if (Math.abs(vx) < 0.07) vx = 0;          // 死區：太小的角度忽略
+    if (Math.abs(vy) < 0.07) vy = 0;
+  }
+  vx += (keys.has('ArrowRight') || keys.has('KeyD')) - (keys.has('ArrowLeft') || keys.has('KeyA'));
+  vy += (keys.has('ArrowUp') || keys.has('KeyW')) - (keys.has('ArrowDown') || keys.has('KeyS'));
+  ball.x = Math.min(1, Math.max(0, ball.x + vx * 0.012));
+  ball.y = Math.min(1, Math.max(0, ball.y - vy * 0.012));
+  g.fillStyle = '#ffd24a';
+  g.beginPath();
+  g.arc(ball.x * canvas.width, ball.y * canvas.height, 18, 0, Math.PI * 2);
+  g.fill();
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>
