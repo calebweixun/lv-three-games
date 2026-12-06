@@ -1,0 +1,270 @@
+import { createWorld } from './world.js';
+import { createSpawner } from './spawner.js';
+import { createInput } from './input.js';
+import { createUI } from './ui.js';
+import { loadBoard, saveScore, downloadJson } from './leaderboard.js';
+import { unlockAudio, playSfx } from './audio.js';
+
+const BOUNDS = { x: 14, y: 8 };
+// 血量、速度成長、生成節奏與得分倍率集中在這裡，方便調整每種難度。
+const DIFFICULTY = {
+  easy: {
+    hp: 5, baseSpeed: 24, rampPerSec: 0.004, maxSpeedScale: 1.8,
+    startInterval: 1.5, minInterval: 0.8, rampSeconds: 150,
+    startObstacleRatio: 0.45, maxObstacleRatio: 0.6, scoreMultiplier: 0.8,
+  },
+  normal: {
+    hp: 3, baseSpeed: 30, rampPerSec: 0.007, maxSpeedScale: 2.3,
+    startInterval: 1.1, minInterval: 0.55, rampSeconds: 110,
+    startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1,
+  },
+  hard: {
+    hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8,
+    startInterval: 0.85, minInterval: 0.4, rampSeconds: 80,
+    startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5,
+  },
+};
+const TURBO_DURATION = 5;
+const DEG_TO_RAD = Math.PI / 180;
+
+const world = createWorld(document.getElementById('game'));
+const spawner = createSpawner(world.scene);
+const input = createInput();
+const ui = createUI();
+const { plane } = world;
+
+let state = 'menu';
+let menuTime = 0;
+let elapsed = 0;
+let score = 0;
+let turboRemaining = 0;
+let shield = false;
+let fov = 70;
+let gameOverDelay = 0;
+let activeResult = null;
+let previousFrame;
+let difficultyKey = ui.getDifficulty();
+let difficulty = DIFFICULTY[difficultyKey];
+let hp = difficulty.hp;
+let invulnerableUntil = 0;
+let flashUntil = 0;
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function updateFov(dt, target) {
+  const nextFov = fov + (target - fov) * (1 - Math.exp(-5 * dt));
+  const settledFov = Math.abs(target - nextFov) < 0.01 ? target : nextFov;
+  if (settledFov === fov) return;
+  fov = settledFov;
+  world.setFov(fov);
+}
+
+function currentLevel() {
+  return Math.min(99, 1 + Math.floor(elapsed / 15));
+}
+
+function updateHud(speed) {
+  const turbo = turboRemaining > 0 ? { remaining: turboRemaining, total: TURBO_DURATION } : null;
+  ui.updateHud({
+    score: Math.floor(score),
+    speed: Math.round(speed * 3.6),
+    timeSec: elapsed,
+    turbo,
+    shield,
+    hp,
+    maxHp: difficulty.hp,
+    level: currentLevel(),
+  });
+}
+
+function startGame(key) {
+  difficultyKey = key;
+  difficulty = DIFFICULTY[key];
+  spawner.setConfig(difficulty);
+  spawner.reset();
+  activeResult = null;
+  elapsed = 0;
+  score = 0;
+  turboRemaining = 0;
+  shield = false;
+  hp = difficulty.hp;
+  invulnerableUntil = 0;
+  flashUntil = 0;
+  fov = 70;
+  gameOverDelay = 0;
+  plane.position.set(0, 0, 0);
+  plane.rotation.set(0, 0, 0);
+  plane.visible = true;
+  world.setFov(fov);
+  world.setShield(shield);
+  state = 'play';
+  input.setEnabled(true);
+  ui.showScreen('play');
+  updateHud(difficulty.baseSpeed);
+}
+
+function fly(dt) {
+  const { pitch, yaw, roll } = input.get();
+  const vy = clamp(pitch / 45, -1, 1) * 14;
+  const vx = clamp(yaw / 45, -1, 1) * 16 + clamp(roll / 45, -1, 1) * 4;
+  plane.position.x = clamp(plane.position.x + vx * dt, -BOUNDS.x, BOUNDS.x);
+  plane.position.y = clamp(plane.position.y + vy * dt, -BOUNDS.y, BOUNDS.y);
+
+  // 左右輸入控制橫移速度，機頭轉向與側傾只影響模型姿態。
+  const turn = vx / 20;
+  const follow = 1 - Math.exp(-8 * dt);
+  const pitchTarget = pitch * 0.5 * DEG_TO_RAD;
+  const headingTarget = -turn * 25 * DEG_TO_RAD;
+  const rollTarget = (-roll * 0.8 - turn * 35) * DEG_TO_RAD;
+  plane.rotation.x += (pitchTarget - plane.rotation.x) * follow;
+  plane.rotation.y += (headingTarget - plane.rotation.y) * follow;
+  plane.rotation.z += (rollTarget - plane.rotation.z) * follow;
+}
+
+function updatePlay(dt) {
+  const boosted = turboRemaining > 0;
+  elapsed += dt;
+  const speedScale = Math.min(difficulty.maxSpeedScale, 1 + difficulty.rampPerSec * elapsed);
+  const speed = difficulty.baseSpeed * speedScale * (boosted ? 1.6 : 1);
+  score += 10 * dt * (boosted ? 2 : 1) * difficulty.scoreMultiplier;
+  turboRemaining = Math.max(0, turboRemaining - dt);
+  fly(dt);
+
+  const events = spawner.update(dt, speed, elapsed, plane.position, {
+    canCollide: elapsed >= invulnerableUntil,
+    canSpawnHeart: hp < difficulty.hp,
+  });
+  for (const event of events) {
+    if (event.type === 'pickup') {
+      switch (event.kind) {
+        case 'coin':
+          score += 500 * difficulty.scoreMultiplier;
+          break;
+        case 'turbo':
+          turboRemaining = TURBO_DURATION;
+          break;
+        case 'shield':
+          shield = true;
+          world.setShield(true);
+          break;
+        case 'heart':
+          hp = Math.min(difficulty.hp, hp + 1);
+          break;
+      }
+      playSfx(event.kind);
+    } else if (elapsed < invulnerableUntil) {
+      continue;
+    } else if (shield) {
+      shield = false;
+      invulnerableUntil = elapsed + 0.5;
+      spawner.consume(event.handle);
+      world.setShield(false);
+      playSfx('shieldBreak');
+    } else {
+      hp--;
+      playSfx('crash');
+      if (hp > 0) {
+        invulnerableUntil = elapsed + 1.5;
+        flashUntil = invulnerableUntil;
+        world.shake(0.6, 0.3);
+        continue;
+      }
+      state = 'gameover';
+      gameOverDelay = 0.6;
+      input.setEnabled(false);
+      world.shake(1.2, 0.5);
+      break;
+    }
+  }
+
+  const flashRemaining = flashUntil - elapsed;
+  plane.visible = flashRemaining <= 0 || Math.floor(flashRemaining * 6) % 2 === 0;
+  updateFov(dt, turboRemaining > 0 ? 90 : 70);
+  world.update(dt, speed);
+  updateHud(speed);
+}
+
+function showGameOver() {
+  const result = { score: Math.floor(score), timeSec: elapsed, submitted: false };
+  activeResult = result;
+  ui.showGameOver({ score: result.score, timeSec: result.timeSec, difficulty: difficultyKey, level: currentLevel() });
+  ui.showScreen('gameover');
+  result.boardReady = loadBoard().then((entries) => {
+    if (activeResult === result) ui.renderLeaderboard(entries);
+  });
+}
+
+function frame(now) {
+  const dt = previousFrame === undefined ? 0 : Math.min((now - previousFrame) / 1000, 0.05);
+  previousFrame = now;
+
+  if (state === 'menu') {
+    menuTime += dt;
+    plane.position.y = Math.sin(menuTime * 1.7) * 0.4;
+    world.update(dt, DIFFICULTY.normal.baseSpeed);
+  } else if (state === 'play') {
+    updatePlay(dt);
+  } else {
+    world.update(dt, 0);
+    if (gameOverDelay > 0) {
+      gameOverDelay = Math.max(0, gameOverDelay - dt);
+      if (gameOverDelay === 0) showGameOver();
+    }
+  }
+
+  ui.setWsStatus(input.wsState(), input.wsRaw());
+  world.render();
+  requestAnimationFrame(frame);
+}
+
+ui.onStart(() => {
+  if (state !== 'menu') return;
+  unlockAudio();
+  playSfx('click');
+  startGame(ui.getDifficulty());
+});
+
+// 回主選單後，玩家可以調整難度再開始下一局。
+function backToMenu() {
+  spawner.reset();
+  activeResult = null;
+  gameOverDelay = 0;
+  turboRemaining = 0;
+  shield = false;
+  invulnerableUntil = 0;
+  flashUntil = 0;
+  fov = 70;
+  menuTime = 0;
+  plane.position.set(0, 0, 0);
+  plane.rotation.set(0, 0, 0);
+  plane.visible = true;
+  world.setFov(fov);
+  world.setShield(false);
+  state = 'menu';
+  input.setEnabled(false);
+  ui.showScreen('menu');
+}
+
+ui.onBackToMenu(() => {
+  if (state !== 'gameover') return;
+  playSfx('click');
+  backToMenu();
+});
+
+ui.onSave(async (name) => {
+  const result = activeResult;
+  if (!result || result.submitted) return;
+  result.submitted = true;
+
+  // 先載入本局榜單，再儲存並標記名次，避免初次載入蓋掉標記。
+  await result.boardReady;
+  const { entries, index } = await saveScore(name, result.score, result.timeSec);
+  if (activeResult === result) ui.renderLeaderboard(entries, index);
+});
+
+ui.onDownload(downloadJson);
+input.setEnabled(false);
+ui.showScreen('menu');
+requestAnimationFrame(frame);

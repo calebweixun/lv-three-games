@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>卡通飛行員</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%2216%22%20fill%3D%22%233e88b6%22%2F%3E%3Cpath%20fill%3D%22%23fffaf0%22%20d%3D%22M25%207c2%202-1%205-5%209l1%208-2%202-3-7-4%203v3l-2%201-2-4-4-2%201-2h3l3-4-7-3%202-2%208%201c4-4%207-7%209-5Z%22%2F%3E%3C%2Fsvg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main class="game-shell">
+    <canvas id="game" tabindex="-1" aria-label="飛行遊戲畫面"></canvas>
+
+    <section id="menu" class="screen menu-screen" aria-labelledby="menu-title">
+      <div class="panel menu-panel">
+        <h1 id="menu-title">卡通飛行員</h1>
+        <div id="control-hints" class="control-hints">
+          <div id="touch-hint" class="control-card touch-hint" hidden>
+            <svg class="hint-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="20" cy="20" r="11" />
+              <path d="M20 7V2m-3 3 3-3 3 3M7 20H2m3-3-3 3 3 3m28-3h5m-3-3 3 3-3 3" />
+              <path class="finger" d="m23 37-8-9a2 2 0 0 1 3-3l2 2v-8a2 2 0 0 1 4 0v5l7 2a3 3 0 0 1 2 3l-2 8z" />
+            </svg>
+            <div>
+              <h2>觸控搖桿</h2>
+              <p>按住螢幕任意處並拖曳：左右移動、上下升降</p>
+            </div>
+          </div>
+          <div id="desktop-hints" class="desktop-hints">
+            <div class="control-card keyboard-hint">
+              <h2>
+                <svg class="hint-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                  <rect x="2" y="5" width="20" height="14" rx="2" />
+                  <path d="M6 9h1m4 0h1m4 0h1M6 12h1m4 0h1m4 0h1M8 15h8" />
+                </svg>
+                鍵盤操作
+              </h2>
+              <dl>
+                <div><dt>升降</dt><dd><kbd>W</kbd> <kbd>S</kbd><span>或</span><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
+                <div><dt>左右</dt><dd><kbd>A</kbd> <kbd>D</kbd><span>或</span><kbd>←</kbd> <kbd>→</kbd></dd></div>
+                <div><dt>側傾</dt><dd><kbd>Q</kbd> <kbd>E</kbd></dd></div>
+              </dl>
+            </div>
+            <div id="sensor-hint" class="control-card sensor-hint" data-state="disconnected">
+              <h2>
+                <svg class="hint-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                  <circle cx="12" cy="12" r="2" />
+                  <path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3" />
+                </svg>
+                <span class="ws-light" aria-hidden="true"></span>
+                感測器（WebSocket）
+              </h2>
+              <p>已連線 T-10A 中繼時可用體感操控</p>
+            </div>
+          </div>
+        </div>
+        <fieldset class="mode-switch difficulty-switch">
+          <legend>難度</legend>
+          <label><input type="radio" name="difficulty" value="easy"><span>簡單</span></label>
+          <label><input type="radio" name="difficulty" value="normal" checked><span>普通</span></label>
+          <label><input type="radio" name="difficulty" value="hard"><span>困難</span></label>
+        </fieldset>
+        <button id="start" class="button primary" type="button">開始飛行 <span aria-hidden="true">↗</span></button>
+      </div>
+    </section>
+
+    <section id="hud" class="screen hud" aria-label="飛行資訊" hidden>
+      <dl class="panel hud-score tabular">
+        <div class="hud-health">
+          <dt>血量</dt>
+          <dd><span id="hud-health" class="sr-only" role="status"></span><span id="hud-hearts" class="hud-hearts" aria-hidden="true"></span></dd>
+        </div>
+        <div><dt>分數</dt><dd id="hud-score">0</dd></div>
+        <div><dt>時間</dt><dd><span id="hud-time">0.0</span> <small>秒</small></dd></div>
+      </dl>
+      <div class="hud-right">
+        <dl class="panel hud-speed tabular">
+          <div><dt>速度</dt><dd><span id="hud-speed">0</span> <small>km/h</small></dd></div>
+          <div class="hud-level"><dt class="sr-only">等級</dt><dd id="hud-level">LV 1</dd></div>
+        </dl>
+        <div id="turbo" class="panel buff tabular" hidden>
+          <div><label for="turbo-bar">渦輪</label><span id="turbo-time"></span></div>
+          <progress id="turbo-bar" value="0" max="1"></progress>
+        </div>
+        <div id="shield" class="panel shield" hidden><span class="shield-icon" aria-hidden="true"></span>護盾</div>
+      </div>
+    </section>
+
+    <section id="gameover" class="screen result-screen" aria-labelledby="result-title" hidden>
+      <div class="panel result-panel">
+        <h2 id="result-title" tabindex="-1">飛行結束</h2>
+        <dl class="result-stats tabular">
+          <div><dt>最終得分</dt><dd id="final-score">0</dd></div>
+          <div><dt>存活時間</dt><dd><span id="final-time">0.0</span> <small>秒</small></dd></div>
+          <div><dt>難度</dt><dd id="final-difficulty">普通</dd></div>
+          <div><dt>等級</dt><dd id="final-level">LV 1</dd></div>
+        </dl>
+
+        <form id="save-form">
+          <label for="pilot-name">名字</label>
+          <div class="save-controls">
+            <input id="pilot-name" name="pilotName" type="text" maxlength="24" placeholder="匿名" aria-describedby="pilot-name-hint">
+            <button class="button secondary" type="submit">儲存成績</button>
+          </div>
+          <small id="pilot-name-hint">最多 12 字</small>
+        </form>
+
+        <table class="board tabular">
+          <caption>排行榜</caption>
+          <thead><tr><th scope="col">名次</th><th scope="col">名字</th><th scope="col">分數</th></tr></thead>
+          <tbody id="board-rows"><tr><td colspan="3" class="empty-board">尚無成績</td></tr></tbody>
+        </table>
+
+        <div class="result-actions">
+          <button id="to-menu" class="button primary" type="button">回主選單</button>
+          <button id="download" class="button secondary" type="button">下載 leaderboard.json</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="stick-base" class="stick-base" hidden aria-hidden="true"></div>
+    <div id="stick-knob" class="stick-knob" hidden aria-hidden="true"></div>
+    <p class="rotate-hint" aria-hidden="true">建議橫向遊玩</p>
+
+    <aside id="ws-panel" class="panel ws-panel" data-state="disconnected" aria-label="WebSocket 飛行控制">
+      <p class="ws-summary"><span class="ws-light" aria-hidden="true"></span>WebSocket <span id="ws-status" role="status">未連線</span></p>
+      <dl class="ws-axes tabular">
+        <div><dt>Pitch</dt><dd id="ws-pitch">—</dd></div>
+        <div><dt>Yaw</dt><dd id="ws-yaw">—</dd></div>
+        <div><dt>Roll</dt><dd id="ws-roll">—</dd></div>
+      </dl>
+    </aside>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

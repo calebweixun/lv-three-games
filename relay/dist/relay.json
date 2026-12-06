@@ -1,0 +1,18 @@
+{
+  "udp_port": 5005,
+  "http_port": 8080,
+  "timeout_ms": 250,
+  "allowed_origins": ["http://localhost:8080", "http://127.0.0.1:8080"],
+  "static_dir": "",
+  "inputs": [
+    {"name": "x", "offset": 1.6, "gain": 1},
+    {"name": "y", "offset": 1.6, "gain": 1},
+    {"name": "z", "offset": 1.6, "gain": 1},
+    {"name": "gyro", "offset": 1.35, "gain": 1}
+  ],
+  "outputs": {
+    "pitch": {"type": "pitch", "x": "x", "y": "y", "z": "z", "gain": 1, "min": -90, "max": 90, "neutral": 0},
+    "roll": {"type": "roll", "x": "x", "y": "y", "z": "z", "gain": 1, "min": -90, "max": 90, "neutral": 0},
+    "yaw": {"type": "direct", "source": "gyro", "gain": 180, "min": -90, "max": 90, "neutral": 0}
+  }
+}

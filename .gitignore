@@ -1,0 +1,9 @@
+# 內部工作檔與驗證產物（不公開）
+TASK-*.md
+review*.md
+verify/
+t_10a_labview_skill_prompt.md
+# 執行檔改用 GitHub Release 發佈
+relay/dist/*.exe
+relay/*.zip
+node_modules/
