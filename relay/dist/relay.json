@@ -1,8 +1,8 @@
 {
   "udp_port": 5005,
-  "http_port": 8080,
+  "http_port": 8765,
   "timeout_ms": 250,
-  "allowed_origins": ["http://localhost:8080", "http://127.0.0.1:8080", "https://calebweixun.github.io"],
+  "allowed_origins": ["http://localhost:8765", "http://127.0.0.1:8765", "https://calebweixun.github.io"],
   "static_dir": "",
   "inputs": [
     {"name": "x", "offset": 1.6, "gain": 1},

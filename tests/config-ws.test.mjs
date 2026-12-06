@@ -5,7 +5,7 @@ import { setImmediate } from 'node:timers/promises';
 import { createContext, SourceTextModule } from 'node:vm';
 
 const source = await readFile(new URL('../src/input.js', import.meta.url), 'utf8');
-const DEFAULT_URL = 'ws://localhost:8080/';
+const DEFAULT_URL = 'ws://localhost:8765/';
 const CONFIG_URL = 'ws://127.0.0.1:18080/';
 const QUERY_URL = 'wss://example.test/relay';
 

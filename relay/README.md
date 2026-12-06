@@ -5,26 +5,26 @@ LabRelay 在同一台 Windows x64 電腦上接收 LabVIEW 的 UDP 電壓資料�
 ## 快速開始
 
 1. 把 `LabRelay.exe` 和 `relay.json` 放在同一個資料夾。雙擊執行 exe；保持黑色視窗開啟，關閉視窗即結束程式。程式以 exe 所在目錄尋找設定檔，與目前工作目錄無關。
-2. 開啟 [狀態頁](http://localhost:8080/status)，確認程式啟動。狀態頁顯示最近原始電壓、輸出、有效和錯誤封包數、最後有效封包年齡，以及 WebSocket 連線數。
+2. 開啟 [狀態頁](http://localhost:8765/status)，確認程式啟動。狀態頁顯示最近原始電壓、輸出、有效和錯誤封包數、最後有效封包年齡，以及 WebSocket 連線數。
 3. 在 LabVIEW 迴圈外用 UDP Open（來源埠 0），迴圈每 20 ms 將一筆資料 UDP Write 到 `127.0.0.1:5005`，停止後 UDP Close。預設資料順序是 AI4、AI5、AI6、AI1，即 X、Y、Z、陀螺儀。DAQmx 若按通道編號排序，送出前需重排。S7 選 AI Units；DAQmx 使用電壓單位 V。
 4. 用 Format Into String 的 `%.;%.4f,%.4f,%.4f,%.4f` 強制使用小數點，每個 datagram 一筆，例如 `1.6000,1.6000,1.9000,1.3500`。四個旋鈕也可以取代 DAQmx 先測試。
-5. 打開遊戲，確認狀態頁連線數增加，遊戲上的 WS 燈號亮起。遊戲連線網址預設為 `ws://localhost:8080/`，可在遊戲根目錄的 `config.json` 修改。
+5. 打開遊戲，確認狀態頁連線數增加，遊戲上的 WS 燈號亮起。遊戲連線網址預設為 `ws://localhost:8765/`，可在遊戲根目錄的 `config.json` 修改。
 
-若啟動後立即關閉，請在命令提示字元切換到 exe 所在目錄，輸入 `LabRelay.exe` 查看錯誤；常見原因是設定檔有誤或 5005、8080 已被其他程式使用。
+若啟動後立即關閉，請在命令提示字元切換到 exe 所在目錄，輸入 `LabRelay.exe` 查看錯誤；常見原因是設定檔有誤或 5005、8765 已被其他程式使用。
 
 ## 網頁位置
 
-遊戲的 `config.json` 中，`ws_url` 的埠須對應中繼的 `http_port`。中繼的 `allowed_origins` 填遊戲頁面的來源，包含協定、主機與非預設埠，省略路徑和結尾斜線。來源須完全相符，例如 `http://localhost:8080` 與 `http://127.0.0.1:8080` 各自設定。中繼會拒絕沒有 Origin 標頭的 WebSocket 連線。
+遊戲的 `config.json` 中，`ws_url` 的埠須對應中繼的 `http_port`。中繼的 `allowed_origins` 填遊戲頁面的來源，包含協定、主機與非預設埠，省略路徑和結尾斜線。來源須完全相符，例如 `http://localhost:8765` 與 `http://127.0.0.1:8765` 各自設定。中繼會拒絕沒有 Origin 標頭的 WebSocket 連線。
 
 | 情境 | 遊戲 `config.json` 的 `ws_url` | 中繼 `relay.json` |
 |---|---|---|
-| 中繼提供本機遊戲 `http://localhost:8080/` | `"ws://localhost:8080/"` | `"http_port": 8080`、`"static_dir": "../.."`、`"allowed_origins": ["http://localhost:8080"]` |
-| GitHub Pages 上的 `https://teacher.github.io/lv-three-games/` | `"ws://localhost:8080/"`，中繼在開啟網頁的同一台電腦上執行 | `"http_port": 8080`、`"static_dir": ""`、`"allowed_origins": ["https://teacher.github.io"]` |
-| 8080 已被占用，改用 `http://localhost:8081/` | `"ws://localhost:8081/"` | `"http_port": 8081`、`"static_dir": "../.."`、`"allowed_origins": ["http://localhost:8081"]` |
+| 中繼提供本機遊戲 `http://localhost:8765/` | `"ws://localhost:8765/"` | `"http_port": 8765`、`"static_dir": "../.."`、`"allowed_origins": ["http://localhost:8765"]` |
+| GitHub Pages 上的 `https://teacher.github.io/lv-three-games/` | `"ws://localhost:8765/"`，中繼在開啟網頁的同一台電腦上執行 | `"http_port": 8765`、`"static_dir": ""`、`"allowed_origins": ["https://teacher.github.io"]` |
+| 8765 已被占用，改用 `http://localhost:8766/` | `"ws://localhost:8766/"` | `"http_port": 8766`、`"static_dir": "../.."`、`"allowed_origins": ["http://localhost:8766"]` |
 
 `static_dir` 的範例假設 exe 位於 `relay/dist`，相對路徑以 exe 所在資料夾為準。瀏覽器從 GitHub Pages 的 HTTPS 頁面連線至本機 WebSocket 時，是否允許連線或要求授權，需在課堂使用的瀏覽器實測。
 
-可在遊戲網址加上 `?ws=ws://localhost:8081/` 暫時覆蓋設定檔。設定檔的 `ws_url` 設成空字串且網址沒有有效的 `ws` 參數時，遊戲只使用鍵盤與觸控。重連間隔 `reconnect_ms` 預設 2000 毫秒，有效範圍為 500～30000 毫秒。
+可在遊戲網址加上 `?ws=ws://localhost:8766/` 暫時覆蓋設定檔。設定檔的 `ws_url` 設成空字串且網址沒有有效的 `ws` 參數時，遊戲只使用鍵盤與觸控。重連間隔 `reconnect_ms` 預設 2000 毫秒，有效範圍為 500～30000 毫秒。
 
 ## 設定與校正
 

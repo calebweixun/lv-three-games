@@ -5,18 +5,18 @@ LabRelay 在同一台 Windows x64 電腦上接收 LabVIEW 的 UDP 電壓資料�
 ## 快速開始
 
 1. 把 `LabRelay.exe` 和 `relay.json` 放在同一個資料夾。雙擊執行 exe；保持黑色視窗開啟，關閉視窗即結束程式。程式以 exe 所在目錄尋找設定檔，與目前工作目錄無關。
-2. 開啟 [狀態頁](http://localhost:8080/status)，確認程式啟動。狀態頁顯示最近原始電壓、輸出、有效和錯誤封包數、最後有效封包年齡，以及 WebSocket 連線數。
+2. 開啟 [狀態頁](http://localhost:8765/status)，確認程式啟動。狀態頁顯示最近原始電壓、輸出、有效和錯誤封包數、最後有效封包年齡，以及 WebSocket 連線數。
 3. 在 LabVIEW 迴圈外用 UDP Open（來源埠 0），迴圈每 20 ms 將一筆資料 UDP Write 到 `127.0.0.1:5005`，停止後 UDP Close。預設資料順序是 AI4、AI5、AI6、AI1，即 X、Y、Z、陀螺儀。DAQmx 若按通道編號排序，送出前需重排。S7 選 AI Units；DAQmx 使用電壓單位 V。
 4. 用 Format Into String 的 `%.;%.4f,%.4f,%.4f,%.4f` 強制使用小數點，每個 datagram 一筆，例如 `1.6000,1.6000,1.9000,1.3500`。四個旋鈕也可以取代 DAQmx 先測試。
-5. 打開遊戲，確認狀態頁連線數增加，遊戲上的 WS 燈號亮起。遊戲連線位置固定為 `ws://localhost:8080/`，因此使用本遊戲時 `http_port` 必須保持 8080。
+5. 打開遊戲，確認狀態頁連線數增加，遊戲上的 WS 燈號亮起。遊戲連線位置固定為 `ws://localhost:8765/`，因此使用本遊戲時 `http_port` 必須保持 8765。
 
-若啟動後立即關閉，請在命令提示字元切換到 exe 所在目錄，輸入 `LabRelay.exe` 查看錯誤；常見原因是設定檔有誤或 5005、8080 已被其他程式使用。
+若啟動後立即關閉，請在命令提示字元切換到 exe 所在目錄，輸入 `LabRelay.exe` 查看錯誤；常見原因是設定檔有誤或 5005、8765 已被其他程式使用。
 
 ## 網頁位置
 
 - GitHub Pages：在 `allowed_origins` 加入完整來源，例如 `https://teacher.github.io`（只含協定、主機及非預設埠，不含路徑或結尾斜線）。瀏覽器對 HTTPS 網頁連接本機 WebSocket 的限制或首次授權，應在學校電腦實測。不要加入不信任的來源。
-- 本機網頁：把 `static_dir` 設為遊戲根目錄的路徑，例如 exe 放在 `relay/dist`、遊戲檔在專案根目錄時，設定 `"static_dir": "../.."`，重啟後到 `http://localhost:8080/`。相對路徑以 exe 所在資料夾為準；空字串關閉靜態網頁。本機遊戲的 Three.js 仍需透過 CDN 載入。
-- `allowed_origins` 為精確比對；`http://localhost:8080` 和 `http://127.0.0.1:8080` 不同。沒有 Origin 的 WebSocket 連線也會被拒絕。`/status` 永遠可在本機瀏覽器查看。
+- 本機網頁：把 `static_dir` 設為遊戲根目錄的路徑，例如 exe 放在 `relay/dist`、遊戲檔在專案根目錄時，設定 `"static_dir": "../.."`，重啟後到 `http://localhost:8765/`。相對路徑以 exe 所在資料夾為準；空字串關閉靜態網頁。本機遊戲的 Three.js 仍需透過 CDN 載入。
+- `allowed_origins` 為精確比對；`http://localhost:8765` 和 `http://127.0.0.1:8765` 不同。沒有 Origin 的 WebSocket 連線也會被拒絕。`/status` 永遠可在本機瀏覽器查看。
 
 ## 設定與校正
 

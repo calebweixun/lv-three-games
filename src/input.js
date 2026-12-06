@@ -9,7 +9,7 @@ const CONTROL_KEYS = new Set(Object.values(KEY_BINDINGS).flat(2));
 const MAX_ANGLE = 45;      // 觸控搖桿的滿量角度（度）
 const DEADZONE = 3;        // 死區（度），與 WS 一致
 const STICK_RADIUS = 60;   // 虛擬搖桿滿量位移（CSS px）
-const DEFAULT_WS_URL = 'ws://localhost:8080/';
+const DEFAULT_WS_URL = 'ws://localhost:8765/';
 const DEFAULT_RECONNECT_MS = 2000;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
