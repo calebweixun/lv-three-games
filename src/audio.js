@@ -97,6 +97,68 @@ export function playSfx(name) {
   }
 }
 
+// ---- 亂流雜訊：循環的噪音，低頻轟隆聲加上忽強忽弱的風嘯聲 ----
+let storm; // { gain } 建立後重複使用
+
+function createStorm() {
+  const length = context.sampleRate * 2;
+  const buffer = context.createBuffer(1, length, context.sampleRate);
+  const data = buffer.getChannelData(0);
+  let brown = 0;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    brown = (brown + 0.04 * white) / 1.04; // 積分白噪音得到低沉的轟隆聲
+    data[i] = brown * 6 + white * 0.25;
+  }
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+
+  const master = context.createGain();
+  master.gain.value = 0;
+  master.connect(output);
+
+  const rumble = context.createBiquadFilter();
+  rumble.type = 'lowpass';
+  rumble.frequency.value = 420;
+  const rumbleGain = context.createGain();
+  rumbleGain.gain.value = 0.9;
+  source.connect(rumble).connect(rumbleGain).connect(master);
+
+  const wind = context.createBiquadFilter();
+  wind.type = 'bandpass';
+  wind.frequency.value = 1400;
+  wind.Q.value = 0.8;
+  const windGain = context.createGain();
+  windGain.gain.value = 0.35;
+  source.connect(wind).connect(windGain).connect(master);
+
+  // 緩慢的 LFO 讓風聲忽大忽小，像一陣一陣的陣風。
+  const lfo = context.createOscillator();
+  lfo.frequency.value = 0.7;
+  const lfoDepth = context.createGain();
+  lfoDepth.gain.value = 0.3;
+  lfo.connect(lfoDepth).connect(windGain.gain);
+  source.start();
+  lfo.start();
+  return { master };
+}
+
+/** 亂流背景雜訊：level 0～1，0 表示關閉；用平滑漸變避免突然開關。 */
+export function setStorm(level) {
+  try {
+    if (!output || context.state !== 'running') return;
+    if (!storm) {
+      if (level <= 0) return;
+      storm = createStorm();
+    }
+    const target = muted ? 0 : Math.max(0, Math.min(1, level)) * 0.5;
+    storm.master.gain.setTargetAtTime(target, context.currentTime, 0.15);
+  } catch {
+    // 音訊失敗不影響遊戲。
+  }
+}
+
 export function setMuted(value) {
   muted = Boolean(value);
   if (output) output.gain.value = muted ? 0 : 1;

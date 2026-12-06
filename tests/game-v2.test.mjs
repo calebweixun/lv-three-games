@@ -5,8 +5,8 @@ import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const presets = {
   easy: { hp: 5, baseSpeed: 24, rampPerSec: 0.004, maxSpeedScale: 1.8, startInterval: 1.5, minInterval: 0.8, rampSeconds: 150, startObstacleRatio: 0.45, maxObstacleRatio: 0.6, scoreMultiplier: 0.8, startMissile: 0.2, maxMissile: 0.45, homingSpeed: 7, salvo: 0.1, turbulence: null },
-  normal: { hp: 3, baseSpeed: 30, rampPerSec: 0.007, maxSpeedScale: 2.3, startInterval: 1.1, minInterval: 0.55, rampSeconds: 110, startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1, startMissile: 0.35, maxMissile: 0.65, homingSpeed: 9, salvo: 0.3, turbulence: { minGap: 12, maxGap: 20, duration: 3.5, strength: 7 } },
-  hard: { hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8, startInterval: 0.85, minInterval: 0.4, rampSeconds: 80, startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5, startMissile: 0.5, maxMissile: 0.8, homingSpeed: 11, salvo: 0.5, turbulence: { minGap: 7, maxGap: 11, duration: 5, strength: 12 } },
+  normal: { hp: 3, baseSpeed: 30, rampPerSec: 0.007, maxSpeedScale: 2.3, startInterval: 1.1, minInterval: 0.55, rampSeconds: 110, startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1, startMissile: 0.35, maxMissile: 0.65, homingSpeed: 9, salvo: 0.3, turbulence: { minGap: 12, maxGap: 20, duration: 6, strength: 7 } },
+  hard: { hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8, startInterval: 0.85, minInterval: 0.4, rampSeconds: 80, startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5, startMissile: 0.5, maxMissile: 0.8, homingSpeed: 11, salvo: 0.5, turbulence: { minGap: 7, maxGap: 11, duration: 9, strength: 12 } },
 };
 
 const [mainSource, spawnerSource] = await Promise.all(
@@ -84,7 +84,7 @@ async function createGame(key) {
       setWsStatus: noop, renderLeaderboard: noop,
     }) },
     './leaderboard.js': { loadBoard: async () => [], saveScore: noop, downloadJson: noop },
-    './audio.js': { unlockAudio: noop, playSfx: sound => game.sounds.push(sound) },
+    './audio.js': { unlockAudio: noop, playSfx: sound => game.sounds.push(sound), setStorm: noop },
   });
   frame(now);
   game.start();

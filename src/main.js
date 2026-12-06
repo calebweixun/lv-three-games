@@ -3,7 +3,7 @@ import { createSpawner } from './spawner.js';
 import { createInput } from './input.js';
 import { createUI } from './ui.js';
 import { loadBoard, saveScore, downloadJson } from './leaderboard.js';
-import { unlockAudio, playSfx } from './audio.js';
+import { unlockAudio, playSfx, setStorm } from './audio.js';
 
 const BOUNDS = { x: 14, y: 8 };
 // 血量、速度成長、生成節奏與得分倍率集中在這裡，方便調整每種難度。
@@ -20,14 +20,14 @@ const DIFFICULTY = {
     startInterval: 1.1, minInterval: 0.55, rampSeconds: 110,
     startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1,
     startMissile: 0.35, maxMissile: 0.65, homingSpeed: 9, salvo: 0.3,
-    turbulence: { minGap: 12, maxGap: 20, duration: 3.5, strength: 7 },
+    turbulence: { minGap: 12, maxGap: 20, duration: 6, strength: 7 },
   },
   hard: {
     hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8,
     startInterval: 0.85, minInterval: 0.4, rampSeconds: 80,
     startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5,
     startMissile: 0.5, maxMissile: 0.8, homingSpeed: 11, salvo: 0.5,
-    turbulence: { minGap: 7, maxGap: 11, duration: 5, strength: 12 },
+    turbulence: { minGap: 7, maxGap: 11, duration: 9, strength: 12 },
   },
 };
 const TURBO_DURATION = 5;
@@ -90,6 +90,14 @@ function updateHud(speed) {
   });
 }
 
+// 亂流雜訊音量（0～1）；只在數值改變時才通知音訊模組
+let stormLevel = 0;
+function applyStorm(level) {
+  if (level === stormLevel) return;
+  stormLevel = level;
+  setStorm(level);
+}
+
 function scheduleTurbulence(from) {
   const config = difficulty.turbulence;
   turbulence.nextAt = config ? from + config.minGap + Math.random() * (config.maxGap - config.minGap) : Infinity;
@@ -111,6 +119,7 @@ function updateTurbulence() {
   if (turbulence.until === 0) return;
   if (elapsed >= turbulence.until) {
     scheduleTurbulence(elapsed);
+    applyStorm(0);
     return;
   }
   const age = elapsed - turbulence.startedAt;
@@ -119,6 +128,7 @@ function updateTurbulence() {
   push.x = config.strength * fade * (0.65 * Math.sin(elapsed * 2.1 + a) + 0.35 * Math.sin(elapsed * 5.3 + b));
   push.y = config.strength * 0.7 * fade * (0.65 * Math.sin(elapsed * 1.7 + c) + 0.35 * Math.sin(elapsed * 4.7 + d));
   push.roll = (push.x / config.strength) * 0.5;
+  applyStorm(Math.round(fade * 20) / 20); // 噪音隨淡入淡出變化，量化以減少呼叫次數
   // 鏡頭抖動（每 0.25 秒補一次，避免頻繁重設）
   if (Math.floor(elapsed * 4) !== Math.floor((elapsed - 0.05) * 4)) world.shake(0.12 + 0.18 * fade, 0.3);
 }
@@ -264,6 +274,7 @@ function frame(now) {
     }
   }
 
+  if (state !== 'play') applyStorm(0); // 暫停、結束或回選單時關掉亂流雜訊
   ui.setWsStatus(input.wsState(), input.wsRaw());
   world.render();
   requestAnimationFrame(frame);
