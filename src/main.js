@@ -12,19 +12,22 @@ const DIFFICULTY = {
     hp: 5, baseSpeed: 24, rampPerSec: 0.004, maxSpeedScale: 1.8,
     startInterval: 1.5, minInterval: 0.8, rampSeconds: 150,
     startObstacleRatio: 0.45, maxObstacleRatio: 0.6, scoreMultiplier: 0.8,
-    startMissile: 0.08, maxMissile: 0.25, homingSpeed: 7,
+    startMissile: 0.2, maxMissile: 0.45, homingSpeed: 7, salvo: 0.1,
+    turbulence: null, // 簡單難度沒有亂流
   },
   normal: {
     hp: 3, baseSpeed: 30, rampPerSec: 0.007, maxSpeedScale: 2.3,
     startInterval: 1.1, minInterval: 0.55, rampSeconds: 110,
     startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1,
-    startMissile: 0.12, maxMissile: 0.35, homingSpeed: 9,
+    startMissile: 0.35, maxMissile: 0.65, homingSpeed: 9, salvo: 0.3,
+    turbulence: { minGap: 12, maxGap: 20, duration: 3.5, strength: 7 },
   },
   hard: {
     hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8,
     startInterval: 0.85, minInterval: 0.4, rampSeconds: 80,
     startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5,
-    startMissile: 0.18, maxMissile: 0.45, homingSpeed: 11,
+    startMissile: 0.5, maxMissile: 0.8, homingSpeed: 11, salvo: 0.5,
+    turbulence: { minGap: 7, maxGap: 11, duration: 5, strength: 12 },
   },
 };
 const TURBO_DURATION = 5;
@@ -54,6 +57,8 @@ let difficulty = DIFFICULTY[difficultyKey];
 let hp = difficulty.hp;
 let invulnerableUntil = 0;
 let flashUntil = 0;
+// 亂流：每隔一段時間來一陣，期間飛機會被隨機推擠（強度、頻率依難度）
+const turbulence = { nextAt: Infinity, until: 0, startedAt: 0, phase: [0, 0, 0, 0], push: { x: 0, y: 0, roll: 0 } };
 
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -85,6 +90,39 @@ function updateHud(speed) {
   });
 }
 
+function scheduleTurbulence(from) {
+  const config = difficulty.turbulence;
+  turbulence.nextAt = config ? from + config.minGap + Math.random() * (config.maxGap - config.minGap) : Infinity;
+  turbulence.until = 0;
+  turbulence.push.x = turbulence.push.y = turbulence.push.roll = 0;
+}
+
+/** 亂流的推擠量：兩組不同頻率的正弦疊加成隨機感，前後 0.6 秒淡入淡出。 */
+function updateTurbulence() {
+  const config = difficulty.turbulence;
+  const push = turbulence.push;
+  if (!config) return;
+  if (turbulence.until === 0 && elapsed >= turbulence.nextAt) {
+    turbulence.startedAt = elapsed;
+    turbulence.until = elapsed + config.duration;
+    turbulence.phase = Array.from({ length: 4 }, () => Math.random() * Math.PI * 2);
+    ui.showToast('⚠ 亂流來襲！', 1600);
+  }
+  if (turbulence.until === 0) return;
+  if (elapsed >= turbulence.until) {
+    scheduleTurbulence(elapsed);
+    return;
+  }
+  const age = elapsed - turbulence.startedAt;
+  const fade = Math.min(1, age / 0.6, (turbulence.until - elapsed) / 0.6);
+  const [a, b, c, d] = turbulence.phase;
+  push.x = config.strength * fade * (0.65 * Math.sin(elapsed * 2.1 + a) + 0.35 * Math.sin(elapsed * 5.3 + b));
+  push.y = config.strength * 0.7 * fade * (0.65 * Math.sin(elapsed * 1.7 + c) + 0.35 * Math.sin(elapsed * 4.7 + d));
+  push.roll = (push.x / config.strength) * 0.5;
+  // 鏡頭抖動（每 0.25 秒補一次，避免頻繁重設）
+  if (Math.floor(elapsed * 4) !== Math.floor((elapsed - 0.05) * 4)) world.shake(0.12 + 0.18 * fade, 0.3);
+}
+
 function startGame(key) {
   difficultyKey = key;
   difficulty = DIFFICULTY[key];
@@ -100,6 +138,7 @@ function startGame(key) {
   flashUntil = 0;
   fov = 70;
   gameOverDelay = 0;
+  scheduleTurbulence(0);
   plane.position.set(0, 0, 0);
   plane.rotation.set(0, 0, 0);
   plane.visible = true;
@@ -116,15 +155,16 @@ function fly(dt) {
   const { pitch, yaw, roll } = input.get();
   const vy = clamp(pitch / 45, -1, 1) * 14;
   const vx = clamp(yaw / 45, -1, 1) * 16 + clamp(roll / 45, -1, 1) * 4;
-  plane.position.x = clamp(plane.position.x + vx * dt, -BOUNDS.x, BOUNDS.x);
-  plane.position.y = clamp(plane.position.y + vy * dt, -BOUNDS.y, BOUNDS.y);
+  const gust = turbulence.push;
+  plane.position.x = clamp(plane.position.x + (vx + gust.x) * dt, -BOUNDS.x, BOUNDS.x);
+  plane.position.y = clamp(plane.position.y + (vy + gust.y) * dt, -BOUNDS.y, BOUNDS.y);
 
   // 左右輸入控制橫移速度，機頭轉向與側傾只影響模型姿態。
   const turn = vx / 20;
   const follow = 1 - Math.exp(-8 * dt);
   const pitchTarget = pitch * 0.5 * DEG_TO_RAD;
   const headingTarget = -turn * 25 * DEG_TO_RAD;
-  const rollTarget = (-roll * 0.8 - turn * 35) * DEG_TO_RAD;
+  const rollTarget = (-roll * 0.8 - turn * 35) * DEG_TO_RAD - gust.roll;
   plane.rotation.x += (pitchTarget - plane.rotation.x) * follow;
   plane.rotation.y += (headingTarget - plane.rotation.y) * follow;
   plane.rotation.z += (rollTarget - plane.rotation.z) * follow;
@@ -137,6 +177,7 @@ function updatePlay(dt) {
   const speed = difficulty.baseSpeed * speedScale * (boosted ? 1.6 : 1);
   score += 10 * dt * (boosted ? 2 : 1) * difficulty.scoreMultiplier;
   turboRemaining = Math.max(0, turboRemaining - dt);
+  updateTurbulence();
   fly(dt);
 
   const events = spawner.update(dt, speed, elapsed, plane.position, {
@@ -246,6 +287,8 @@ function backToMenu() {
   flashUntil = 0;
   fov = 70;
   menuTime = 0;
+  scheduleTurbulence(0);
+  turbulence.nextAt = Infinity;
   plane.position.set(0, 0, 0);
   plane.rotation.set(0, 0, 0);
   plane.visible = true;

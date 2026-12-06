@@ -4,9 +4,9 @@ import test from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const presets = {
-  easy: { hp: 5, baseSpeed: 24, rampPerSec: 0.004, maxSpeedScale: 1.8, startInterval: 1.5, minInterval: 0.8, rampSeconds: 150, startObstacleRatio: 0.45, maxObstacleRatio: 0.6, scoreMultiplier: 0.8, startMissile: 0.08, maxMissile: 0.25, homingSpeed: 7 },
-  normal: { hp: 3, baseSpeed: 30, rampPerSec: 0.007, maxSpeedScale: 2.3, startInterval: 1.1, minInterval: 0.55, rampSeconds: 110, startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1, startMissile: 0.12, maxMissile: 0.35, homingSpeed: 9 },
-  hard: { hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8, startInterval: 0.85, minInterval: 0.4, rampSeconds: 80, startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5, startMissile: 0.18, maxMissile: 0.45, homingSpeed: 11 },
+  easy: { hp: 5, baseSpeed: 24, rampPerSec: 0.004, maxSpeedScale: 1.8, startInterval: 1.5, minInterval: 0.8, rampSeconds: 150, startObstacleRatio: 0.45, maxObstacleRatio: 0.6, scoreMultiplier: 0.8, startMissile: 0.2, maxMissile: 0.45, homingSpeed: 7, salvo: 0.1, turbulence: null },
+  normal: { hp: 3, baseSpeed: 30, rampPerSec: 0.007, maxSpeedScale: 2.3, startInterval: 1.1, minInterval: 0.55, rampSeconds: 110, startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1, startMissile: 0.35, maxMissile: 0.65, homingSpeed: 9, salvo: 0.3, turbulence: { minGap: 12, maxGap: 20, duration: 3.5, strength: 7 } },
+  hard: { hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8, startInterval: 0.85, minInterval: 0.4, rampSeconds: 80, startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5, startMissile: 0.5, maxMissile: 0.8, homingSpeed: 11, salvo: 0.5, turbulence: { minGap: 7, maxGap: 11, duration: 5, strength: 12 } },
 };
 
 const [mainSource, spawnerSource] = await Promise.all(
@@ -202,7 +202,7 @@ const epsilon = 0.000001;
 test('三種難度的速度、生成間隔與障礙物比例達到各自的曲線及上限', async () => {
   for (const [key, expected] of Object.entries(presets)) {
     const game = await createGame(key);
-    assert.deepEqual({ ...game.config }, expected);
+    assert.equal(JSON.stringify(game.config), JSON.stringify(expected));
     assert.equal(game.hud.maxHp, expected.hp);
     assert.equal(game.hud.speed, Math.round(expected.baseSpeed * 3.6));
     game.step(800);

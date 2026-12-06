@@ -9,7 +9,7 @@ const WAVE_GAP = PLANE_RADIUS * 2 * 2.5 + 1;
 const DEFAULT_CONFIG = {
   startInterval: 1.1, minInterval: 0.55, rampSeconds: 110,
   startObstacleRatio: 0.55, maxObstacleRatio: 0.75,
-  startMissile: 0.1, maxMissile: 0.3, homingSpeed: 9,
+  startMissile: 0.1, maxMissile: 0.3, homingSpeed: 9, salvo: 0,
 };
 // 追蹤飛彈：離飛機還有這麼多秒就停止轉向（讓玩家有最後的閃避時間）。
 const MISSILE_COMMIT_ETA = 0.8;
@@ -360,11 +360,11 @@ export function createSpawner(scene) {
     return false;
   }
 
-  function addObject(kind, pickup, x, y) {
+  function addObject(kind, pickup, x, y, zOffset = 0) {
     const { build, radius, speed: speedScale } = MODELS[kind];
     if (!prototypes.has(kind)) prototypes.set(kind, build());
     const model = prototypes.get(kind).clone();
-    model.position.set(x, y, SPAWN_Z);
+    model.position.set(x, y, SPAWN_Z + zOffset);
     active.add({ kind, pickup, model, radius, speedScale, originX: x, age: 0, phase: Math.random() * 2.8, hit: false, vx: 0, vy: 0 });
     scene.add(model);
   }
@@ -387,10 +387,10 @@ export function createSpawner(scene) {
   }
 
   // 追蹤飛彈：從遠方出現，邊飛邊朝飛機目前的位置轉向，快到時才鎖定方向。
-  function spawnMissile(nearX, nearY) {
+  function spawnMissile(nearX, nearY, zOffset = 0) {
     const x = clampTo(nearX ?? (Math.random() * 2 - 1) * BOUNDS.x, BOUNDS.x);
     const y = clampTo(nearY ?? (Math.random() * 2 - 1) * BOUNDS.y, BOUNDS.y);
-    addObject('missile', false, x, y);
+    addObject('missile', false, x, y, zOffset);
   }
 
   function steerMissile(object, planePos, dt, speed) {
@@ -415,6 +415,8 @@ export function createSpawner(scene) {
     const pickup = Math.random() >= obstacleRatio;
     if (!pickup && Math.random() < THREE.MathUtils.lerp(config.startMissile, config.maxMissile, progress)) {
       spawnMissile();
+      // 連射：多一顆稍後到達的飛彈，逼玩家連續閃避
+      if (Math.random() < config.salvo) spawnMissile(undefined, undefined, -18);
       return;
     }
     let roll = Math.random();
@@ -513,12 +515,13 @@ export function createSpawner(scene) {
     return events;
   }
 
-  function setConfig({ startInterval, minInterval, rampSeconds, startObstacleRatio, maxObstacleRatio, startMissile, maxMissile, homingSpeed }) {
+  function setConfig({ startInterval, minInterval, rampSeconds, startObstacleRatio, maxObstacleRatio, startMissile, maxMissile, homingSpeed, salvo }) {
     config = {
       startInterval, minInterval, rampSeconds, startObstacleRatio, maxObstacleRatio,
       startMissile: startMissile ?? DEFAULT_CONFIG.startMissile,
       maxMissile: maxMissile ?? DEFAULT_CONFIG.maxMissile,
       homingSpeed: homingSpeed ?? DEFAULT_CONFIG.homingSpeed,
+      salvo: salvo ?? DEFAULT_CONFIG.salvo,
     };
     untilSpawn = config.startInterval;
   }
