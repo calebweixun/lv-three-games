@@ -43,6 +43,7 @@ export function createInput({
   now = () => performance.now(),
   useSocket = true,
   config,
+  onCalibrate,
 } = {}) {
   const pressed = new Set();
   const smoothed = { pitch: 0, yaw: 0, roll: 0 };
@@ -69,7 +70,7 @@ export function createInput({
   });
   // 按 C：以目前感測器姿態重新校正零點（遊戲中也可用）
   win.addEventListener('keydown', event => {
-    if (event.code === 'KeyC' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) api.calibrate();
+    if (event.code === 'KeyC' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) onCalibrate?.(api.calibrate());
   });
   win.addEventListener('keyup', event => pressed.delete(event.code));
   win.addEventListener('blur', () => pressed.clear());

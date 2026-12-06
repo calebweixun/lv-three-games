@@ -9,7 +9,14 @@ const WAVE_GAP = PLANE_RADIUS * 2 * 2.5 + 1;
 const DEFAULT_CONFIG = {
   startInterval: 1.1, minInterval: 0.55, rampSeconds: 110,
   startObstacleRatio: 0.55, maxObstacleRatio: 0.75,
+  startMissile: 0.1, maxMissile: 0.3, homingSpeed: 9,
 };
+// 追蹤飛彈：離飛機還有這麼多秒就停止轉向（讓玩家有最後的閃避時間）。
+const MISSILE_COMMIT_ETA = 0.8;
+// 玩家停在原地超過這個時間（秒）就派飛彈追他，防止掛機不死。
+const STILL_RADIUS = 2.5;
+const STILL_LIMIT = 1.8;
+const STILL_RETRIGGER = 1.0;
 const BURST_COLORS = {
   coin: [new THREE.Color(0xffcf42)],
   turbo: [new THREE.Color(0x36bbff)],
@@ -17,6 +24,8 @@ const BURST_COLORS = {
   heart: [new THREE.Color(0xff64a5), new THREE.Color(0xffb5d2)],
   obstacle: [new THREE.Color(0xa8a6aa), new THREE.Color(0xff8b4a)],
 };
+
+const clampTo = (value, limit) => Math.max(-limit, Math.min(limit, value));
 
 function addMesh(group, geometry, material, x = 0, y = 0, z = 0) {
   const mesh = new THREE.Mesh(geometry, material);
@@ -119,6 +128,29 @@ function makeBirds() {
   return flock;
 }
 
+function makeMissile() {
+  // 機頭朝 +Z（飛向玩家）的卡通飛彈：紅色彈身、白色環帶、深色彈頭、黃色尾翼與噴火。
+  const model = new THREE.Group();
+  const red = new THREE.MeshLambertMaterial({ color: 0xf05254, flatShading: true });
+  const white = new THREE.MeshLambertMaterial({ color: 0xfff6e0, flatShading: true });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x3a3f5c, flatShading: true });
+  const yellow = new THREE.MeshLambertMaterial({ color: 0xffdc69, flatShading: true });
+  const body = addMesh(model, new THREE.CylinderGeometry(0.5, 0.5, 2.4, 8), red);
+  body.rotation.x = Math.PI / 2;
+  const band = addMesh(model, new THREE.CylinderGeometry(0.53, 0.53, 0.35, 8), white, 0, 0, 0.35);
+  band.rotation.x = Math.PI / 2;
+  const nose = addMesh(model, new THREE.ConeGeometry(0.5, 0.95, 8), dark, 0, 0, 1.65);
+  nose.rotation.x = Math.PI / 2;
+  const fin = new THREE.BoxGeometry(0.08, 1.5, 0.75);
+  addMesh(model, fin, yellow, 0, 0, -1.0);
+  addMesh(model, fin, yellow, 0, 0, -1.0).rotation.z = Math.PI / 2;
+  const flame = addMesh(model, new THREE.ConeGeometry(0.34, 1.0, 6), new THREE.MeshBasicMaterial({ color: 0xff9b2f }), 0, 0, -1.85);
+  flame.rotation.x = -Math.PI / 2;
+  flame.name = 'flame';
+  model.scale.set(1.4, 1.4, 1.4); // 視覺上比碰撞範圍大一點，遠處也看得見
+  return model;
+}
+
 function makeCoin() {
   const model = new THREE.Group();
   const star = new THREE.Shape();
@@ -183,6 +215,7 @@ const MODELS = {
   balloon: { build: makeBalloon, radius: 2.7, speed: 0.6 },
   rock: { build: makeRock, radius: 1.9, speed: 1.5 },
   bird: { build: makeBirds, radius: 2.2, speed: 1.5 },
+  missile: { build: makeMissile, radius: 1.15, speed: 1.7 },
   coin: { build: makeCoin, radius: 1.2, speed: 1 },
   turbo: { build: makeTurbo, radius: 1.95, speed: 1 },
   shield: { build: makeShield, radius: 1.18, speed: 1 },
@@ -211,6 +244,9 @@ function animate(object) {
         bird.getObjectByName('leftWing').rotation.z = -flap;
         bird.getObjectByName('rightWing').rotation.z = flap;
       }
+      break;
+    case 'missile':
+      model.getObjectByName('flame').scale.set(1, 1, 0.7 + 0.5 * Math.abs(Math.sin(age * 40)));
       break;
     case 'coin':
       model.rotation.y = age * 3.4;
@@ -299,6 +335,9 @@ export function createSpawner(scene) {
   let particles;
   let config = DEFAULT_CONFIG;
   let untilSpawn = config.startInterval;
+  const stillAnchor = new THREE.Vector3();
+  let hasStillAnchor = false;
+  let stillTime = 0;
 
   function overlapsOtherKind(x, y, kind, pickup, speed) {
     const { radius, speed: speedScale } = MODELS[kind];
@@ -326,7 +365,7 @@ export function createSpawner(scene) {
     if (!prototypes.has(kind)) prototypes.set(kind, build());
     const model = prototypes.get(kind).clone();
     model.position.set(x, y, SPAWN_Z);
-    active.add({ kind, pickup, model, radius, speedScale, originX: x, age: 0, phase: Math.random() * 2.8, hit: false });
+    active.add({ kind, pickup, model, radius, speedScale, originX: x, age: 0, phase: Math.random() * 2.8, hit: false, vx: 0, vy: 0 });
     scene.add(model);
   }
 
@@ -347,8 +386,37 @@ export function createSpawner(scene) {
     return false;
   }
 
+  // 追蹤飛彈：從遠方出現，邊飛邊朝飛機目前的位置轉向，快到時才鎖定方向。
+  function spawnMissile(nearX, nearY) {
+    const x = clampTo(nearX ?? (Math.random() * 2 - 1) * BOUNDS.x, BOUNDS.x);
+    const y = clampTo(nearY ?? (Math.random() * 2 - 1) * BOUNDS.y, BOUNDS.y);
+    addObject('missile', false, x, y);
+  }
+
+  function steerMissile(object, planePos, dt, speed) {
+    const { model } = object;
+    const forward = speed * object.speedScale;
+    if (-model.position.z / forward > MISSILE_COMMIT_ETA) {
+      const follow = 1 - Math.exp(-4 * dt);
+      const limit = config.homingSpeed;
+      const targetVx = THREE.MathUtils.clamp((planePos.x - model.position.x) * 1.5, -limit, limit);
+      const targetVy = THREE.MathUtils.clamp((planePos.y - model.position.y) * 1.5, -limit, limit);
+      object.vx += (targetVx - object.vx) * follow;
+      object.vy += (targetVy - object.vy) * follow;
+    }
+    model.position.x = clampTo(model.position.x + object.vx * dt, BOUNDS.x);
+    model.position.y = clampTo(model.position.y + object.vy * dt, BOUNDS.y);
+    // 機頭朝向移動方向
+    model.rotation.y = Math.atan2(object.vx, forward);
+    model.rotation.x = -Math.atan2(object.vy, forward);
+  }
+
   function spawn(speed, progress, obstacleRatio, canSpawnHeart) {
     const pickup = Math.random() >= obstacleRatio;
+    if (!pickup && Math.random() < THREE.MathUtils.lerp(config.startMissile, config.maxMissile, progress)) {
+      spawnMissile();
+      return;
+    }
     let roll = Math.random();
     let kind;
     if (pickup) {
@@ -396,6 +464,7 @@ export function createSpawner(scene) {
       const { x, y, z } = model.position;
       object.age += dt;
       model.position.z += speed * object.speedScale * dt;
+      if (kind === 'missile') steerMissile(object, planePos, dt, speed);
       if (model.position.z > 20) {
         remove(object);
         continue;
@@ -423,6 +492,16 @@ export function createSpawner(scene) {
     lastPlanePosition.copy(planePos);
     hasLastPlanePosition = true;
 
+    // 防掛機：玩家停在原地太久，就從附近派一顆追蹤飛彈。
+    if (!hasStillAnchor || planePos.distanceTo(stillAnchor) > STILL_RADIUS) {
+      stillAnchor.copy(planePos);
+      hasStillAnchor = true;
+      stillTime = 0;
+    } else if ((stillTime += dt) > STILL_LIMIT && canCollide) {
+      stillTime = STILL_LIMIT - STILL_RETRIGGER;
+      spawnMissile(planePos.x + (Math.random() * 2 - 1) * 6, planePos.y + (Math.random() * 2 - 1) * 4);
+    }
+
     untilSpawn -= dt;
     if (untilSpawn <= 0) {
       const progress = THREE.MathUtils.clamp(elapsed / config.rampSeconds, 0, 1);
@@ -434,8 +513,13 @@ export function createSpawner(scene) {
     return events;
   }
 
-  function setConfig({ startInterval, minInterval, rampSeconds, startObstacleRatio, maxObstacleRatio }) {
-    config = { startInterval, minInterval, rampSeconds, startObstacleRatio, maxObstacleRatio };
+  function setConfig({ startInterval, minInterval, rampSeconds, startObstacleRatio, maxObstacleRatio, startMissile, maxMissile, homingSpeed }) {
+    config = {
+      startInterval, minInterval, rampSeconds, startObstacleRatio, maxObstacleRatio,
+      startMissile: startMissile ?? DEFAULT_CONFIG.startMissile,
+      maxMissile: maxMissile ?? DEFAULT_CONFIG.maxMissile,
+      homingSpeed: homingSpeed ?? DEFAULT_CONFIG.homingSpeed,
+    };
     untilSpawn = config.startInterval;
   }
 
@@ -461,6 +545,8 @@ export function createSpawner(scene) {
     particles = undefined;
     untilSpawn = config.startInterval;
     hasLastPlanePosition = false;
+    hasStillAnchor = false;
+    stillTime = 0;
   }
 
   return { update, consume, reset, setConfig };

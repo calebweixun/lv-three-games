@@ -18,6 +18,12 @@ export function createUI() {
   const byId = id => document.getElementById(id);
   const screens = { menu: byId('menu'), play: byId('hud'), gameover: byId('gameover') };
   const canvas = byId('game');
+  const pauseScreen = byId('pause');
+  const pauseButton = byId('pause-btn');
+  const resumeButton = byId('resume');
+  const pauseMenuButton = byId('pause-menu');
+  const toast = byId('toast');
+  let toastTimer;
   const start = byId('start');
   const toMenu = byId('to-menu');
   const download = byId('download');
@@ -201,6 +207,33 @@ export function createUI() {
           if (radio.checked) callback(radio.value);
         });
       }
+    },
+    showPause(visible) {
+      pauseScreen.hidden = !visible;
+      if (visible) resumeButton.focus({ preventScroll: true });
+      else if (currentScreen === 'play') canvas.focus({ preventScroll: true });
+    },
+    /** Esc、P 鍵或畫面上的暫停鈕：切換暫停。 */
+    onPause(callback) {
+      window.addEventListener('keydown', event => {
+        if ((event.code !== 'Escape' && event.code !== 'KeyP') || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
+        callback();
+      });
+      pauseButton.addEventListener('click', () => callback());
+    },
+    /** 分頁被切到背景時通知（自動暫停用）。 */
+    onHide(callback) {
+      document.addEventListener('visibilitychange', () => { if (document.hidden) callback(); });
+    },
+    onResume: callback => resumeButton.addEventListener('click', () => callback()),
+    onPauseToMenu: callback => pauseMenuButton.addEventListener('click', () => callback()),
+    /** 畫面上方的短暫提示。 */
+    showToast(text, ms = 1800) {
+      toast.textContent = text;
+      toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.hidden = true; }, ms);
     },
     onBackToMenu: callback => toMenu.addEventListener('click', () => callback()),
     onSave(callback) {

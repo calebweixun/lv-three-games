@@ -92,7 +92,21 @@
         </div>
         <div id="shield" class="panel shield" hidden><span class="shield-icon" aria-hidden="true"></span>護盾</div>
       </div>
+      <button id="pause-btn" class="pause-btn" type="button" aria-label="暫停（Esc）">❚❚</button>
     </section>
+
+    <section id="pause" class="screen pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+      <div class="panel pause-panel">
+        <h2 id="pause-title">已暫停</h2>
+        <div class="pause-actions">
+          <button id="resume" class="button primary" type="button">繼續飛行</button>
+          <button id="pause-menu" class="button secondary" type="button">回主選單</button>
+        </div>
+        <p class="pause-hint">按 Esc 或 P 也可以繼續</p>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <section id="gameover" class="screen result-screen" aria-labelledby="result-title" hidden>
       <div class="panel result-panel">

@@ -4,9 +4,9 @@ import test from 'node:test';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 const presets = {
-  easy: { hp: 5, baseSpeed: 24, rampPerSec: 0.004, maxSpeedScale: 1.8, startInterval: 1.5, minInterval: 0.8, rampSeconds: 150, startObstacleRatio: 0.45, maxObstacleRatio: 0.6, scoreMultiplier: 0.8 },
-  normal: { hp: 3, baseSpeed: 30, rampPerSec: 0.007, maxSpeedScale: 2.3, startInterval: 1.1, minInterval: 0.55, rampSeconds: 110, startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1 },
-  hard: { hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8, startInterval: 0.85, minInterval: 0.4, rampSeconds: 80, startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5 },
+  easy: { hp: 5, baseSpeed: 24, rampPerSec: 0.004, maxSpeedScale: 1.8, startInterval: 1.5, minInterval: 0.8, rampSeconds: 150, startObstacleRatio: 0.45, maxObstacleRatio: 0.6, scoreMultiplier: 0.8, startMissile: 0.08, maxMissile: 0.25, homingSpeed: 7 },
+  normal: { hp: 3, baseSpeed: 30, rampPerSec: 0.007, maxSpeedScale: 2.3, startInterval: 1.1, minInterval: 0.55, rampSeconds: 110, startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1, startMissile: 0.12, maxMissile: 0.35, homingSpeed: 9 },
+  hard: { hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8, startInterval: 0.85, minInterval: 0.4, rampSeconds: 80, startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5, startMissile: 0.18, maxMissile: 0.45, homingSpeed: 11 },
 };
 
 const [mainSource, spawnerSource] = await Promise.all(
@@ -38,6 +38,9 @@ class Vector3 {
   }
   copy({ x, y, z }) {
     return this.set(x, y, z);
+  }
+  distanceTo(other) {
+    return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z);
   }
 }
 
@@ -74,6 +77,7 @@ async function createGame(key) {
       getDifficulty: () => key,
       onStart: callback => { game.start = callback; },
       onBackToMenu: noop, onSave: noop, onDownload: noop,
+      onPause: noop, onHide: noop, onResume: noop, onPauseToMenu: noop, showPause: noop, showToast: noop,
       showScreen: screen => { game.screen = screen; },
       showGameOver: result => { game.result = result; },
       updateHud: hud => { game.hud = hud; },
@@ -216,7 +220,7 @@ test('三種難度的速度、生成間隔與障礙物比例達到各自的曲�
       const interval = expected.startInterval + (expected.minInterval - expected.startInterval) * progress;
       const ratio = expected.startObstacleRatio + (expected.maxObstacleRatio - expected.startObstacleRatio) * progress;
       spawner.reset();
-      random.splice(0, random.length, ratio - epsilon, 0.1);
+      random.splice(0, random.length, ratio - epsilon, 0.99, 0.1);
       spawner.update(expected.startInterval - epsilon, 1, elapsed, planePos);
       assert.equal(scene.children.length, 0);
       spawner.update(epsilon * 2, 1, elapsed, planePos);
@@ -239,7 +243,7 @@ test('所有組合波欄位與障礙種類都留有寬於飛機直徑 2.5 倍的
     for (const count of [2, 3]) {
       for (let first = 0; first < 4; first++) {
         spawner.reset();
-        random.splice(0, random.length, 0, kindRoll, 0, count === 2 ? 0 : 0.9, (first + 0.5) / 4);
+        random.splice(0, random.length, 0, 0.99, kindRoll, 0, count === 2 ? 0 : 0.9, (first + 0.5) / 4);
         spawner.update(1.1, 30, 110, planePos);
         const centers = scene.children.map(model => model.position.x).sort((a, b) => a - b);
         assert.equal(centers.length, count);
@@ -256,4 +260,51 @@ test('所有組合波欄位與障礙種類都留有寬於飛機直徑 2.5 倍的
       }
     }
   }
+});
+
+const isMissile = model => Boolean(model.getObjectByName('flame'));
+
+test('玩家停在原地超過 1.8 秒，就會從附近派出追蹤飛彈', () => {
+  const scene = new Group();
+  const spawner = createSpawner(scene);
+  spawner.setConfig({ ...presets.normal, startInterval: 1000, minInterval: 1000 });
+  const still = new Vector3(5, 2, 0);
+  spawner.update(0.01, 30, 0, still); // 先記下停留起點
+  spawner.update(1.7, 30, 0, still);
+  assert.equal(scene.children.length, 0, '1.7 秒內不派');
+  spawner.update(0.2, 30, 0, still);
+  assert.equal(scene.children.filter(isMissile).length, 1);
+  const missile = scene.children.find(isMissile);
+  assert.ok(Math.abs(missile.position.x - 5) <= 6.1 && Math.abs(missile.position.y - 2) <= 4.1, '出現在玩家附近');
+
+  // 持續移動的玩家不會觸發
+  const movingScene = new Group();
+  const mover = createSpawner(movingScene);
+  mover.setConfig({ ...presets.normal, startInterval: 1000, minInterval: 1000 });
+  for (let i = 0; i < 40; i++) mover.update(0.1, 30, 0, new Vector3(i * 3, 0, 0));
+  assert.equal(movingScene.children.length, 0);
+});
+
+test('追蹤飛彈會朝飛機位置轉向，接近時鎖定方向', () => {
+  const scene = new Group();
+  const spawner = createSpawner(scene);
+  spawner.setConfig({ ...presets.normal, startInterval: 1000, minInterval: 1000, startMissile: 1, maxMissile: 1 });
+  // 讓下一次生成必為障礙物並走飛彈路徑，位置在 x=-10、y=0
+  spawner.update(1000, 30, 0, new Vector3(-10, 0, 0));
+  scene.children.length = 0;
+  random.splice(0, random.length, 0, 0, 0.5, 0.5);
+  spawner.update(0.0001, 30, 0, new Vector3(-10, 0, 0));
+  spawner.update(1000, 30, 0, new Vector3(-10, 0, 0));
+  const missile = scene.children.find(isMissile);
+  assert.ok(missile, '應有飛彈');
+  const plane = new Vector3(10, 0, 0);
+  const startX = missile.position.x;
+  for (let i = 0; i < 20; i++) spawner.update(0.05, 30, 0, plane);
+  assert.ok(missile.position.x > startX, '朝飛機（右方）移動');
+  // 鎖定後（ETA < 0.8 秒）移動方向不再改變
+  while (-missile.position.z / (30 * 1.7) > 0.8) spawner.update(0.05, 30, 0, plane);
+  const locked = missile.position.x;
+  plane.x = -10;
+  for (let i = 0; i < 4; i++) spawner.update(0.05, 30, 0, plane);
+  assert.ok(missile.position.x >= locked - 1e-9, '鎖定後不會因飛機改向而折返');
 });

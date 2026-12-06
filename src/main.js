@@ -12,16 +12,19 @@ const DIFFICULTY = {
     hp: 5, baseSpeed: 24, rampPerSec: 0.004, maxSpeedScale: 1.8,
     startInterval: 1.5, minInterval: 0.8, rampSeconds: 150,
     startObstacleRatio: 0.45, maxObstacleRatio: 0.6, scoreMultiplier: 0.8,
+    startMissile: 0.08, maxMissile: 0.25, homingSpeed: 7,
   },
   normal: {
     hp: 3, baseSpeed: 30, rampPerSec: 0.007, maxSpeedScale: 2.3,
     startInterval: 1.1, minInterval: 0.55, rampSeconds: 110,
     startObstacleRatio: 0.55, maxObstacleRatio: 0.75, scoreMultiplier: 1,
+    startMissile: 0.12, maxMissile: 0.35, homingSpeed: 9,
   },
   hard: {
     hp: 2, baseSpeed: 38, rampPerSec: 0.011, maxSpeedScale: 2.8,
     startInterval: 0.85, minInterval: 0.4, rampSeconds: 80,
     startObstacleRatio: 0.65, maxObstacleRatio: 0.85, scoreMultiplier: 1.5,
+    startMissile: 0.18, maxMissile: 0.45, homingSpeed: 11,
   },
 };
 const TURBO_DURATION = 5;
@@ -29,7 +32,10 @@ const DEG_TO_RAD = Math.PI / 180;
 
 const world = createWorld(document.getElementById('game'));
 const spawner = createSpawner(world.scene);
-const input = createInput();
+// C 鍵校正時在畫面上顯示提示（ui 在下一行建立，回呼執行時已存在）
+const input = createInput({
+  onCalibrate: ok => ui.showToast(ok ? '已校正零點' : '沒有感測器資料，無法校正'),
+});
 const ui = createUI();
 const { plane } = world;
 
@@ -100,7 +106,7 @@ function startGame(key) {
   world.setFov(fov);
   world.setShield(shield);
   state = 'play';
-  input.calibrate?.(); // 以開始當下的感測器姿態作為零點
+  if (input.calibrate?.()) ui.showToast('已用目前姿態校正零點（按 C 可重新校正）');
   input.setEnabled(true);
   ui.showScreen('play');
   updateHud(difficulty.baseSpeed);
@@ -207,6 +213,8 @@ function frame(now) {
     world.update(dt, DIFFICULTY.normal.baseSpeed);
   } else if (state === 'play') {
     updatePlay(dt);
+  } else if (state === 'paused') {
+    // 暫停：場景凍結，只繼續繪製
   } else {
     world.update(dt, 0);
     if (gameOverDelay > 0) {
@@ -247,6 +255,37 @@ function backToMenu() {
   input.setEnabled(false);
   ui.showScreen('menu');
 }
+
+// ---- 暫停：Esc / P / 暫停鈕切換；切到別的分頁會自動暫停 ----
+function pauseGame() {
+  if (state !== 'play') return;
+  state = 'paused';
+  input.setEnabled(false);
+  ui.showPause(true);
+}
+
+function resumeGame() {
+  if (state !== 'paused') return;
+  state = 'play';
+  input.setEnabled(true);
+  ui.showPause(false);
+}
+
+ui.onPause(() => {
+  if (state === 'play') pauseGame();
+  else if (state === 'paused') resumeGame();
+});
+ui.onHide(pauseGame);
+ui.onResume(() => {
+  playSfx('click');
+  resumeGame();
+});
+ui.onPauseToMenu(() => {
+  if (state !== 'paused') return;
+  playSfx('click');
+  ui.showPause(false);
+  backToMenu();
+});
 
 ui.onBackToMenu(() => {
   if (state !== 'gameover') return;

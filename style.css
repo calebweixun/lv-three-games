@@ -386,3 +386,54 @@ button, input { font: inherit; }
   .difficulty-switch input:checked + span { border-color: Highlight; color: Highlight; }
   .board .highlight { outline: 1px solid Highlight; outline-offset: -1px; }
 }
+
+/* ---- 暫停畫面、HUD 暫停鈕、提示 ---- */
+.pause-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  background: rgb(19 42 55 / 43%);
+}
+.pause-panel { width: min(100%, 22rem); padding: 1.25rem; text-align: center; }
+.pause-panel h2 { font-size: 1.8rem; font-weight: 900; }
+.pause-actions { display: grid; gap: 0.6rem; margin-top: 1rem; }
+.pause-hint { margin-top: 0.8rem; color: var(--muted); font-size: 0.78rem; }
+
+.pause-btn {
+  position: absolute;
+  top: var(--top);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: 1px solid #fffaf0;
+  border-radius: 999px;
+  background: #fffaeecc;
+  color: #153040;
+  font-size: 0.8rem;
+  font-weight: 900;
+  letter-spacing: -0.1em;
+  cursor: pointer;
+}
+.pause-btn:focus-visible { outline: 3px solid #186189; outline-offset: 3px; }
+
+.toast {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  top: calc(var(--top) + 4.2rem);
+  transform: translateX(-50%);
+  max-width: calc(100vw - 2rem);
+  padding: 0.55rem 1.1rem;
+  border-radius: 999px;
+  background: #153040e6;
+  color: #fff;
+  font-weight: 800;
+  text-align: center;
+  pointer-events: none;
+  animation: toast-in 0.18s ease-out;
+}
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -0.5rem); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
