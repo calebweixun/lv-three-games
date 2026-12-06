@@ -16,7 +16,7 @@ LabRelay 在同一台 Windows x64 電腦上接收 LabVIEW 的 UDP 電壓資料�
 
 中繼器**只搬運、不換算**：UDP 封包（單列 CSV 或 JSON）轉成 WebSocket JSON，CSV 每格自動辨識數字／布林／字串；換算（偏移、增益、公式）全部在網頁 JavaScript（本遊戲是 `src/sensor-map.js`）。
 
-設定檔 `relay.json`：`udp_port`、`http_port`、`timeout_ms`、`allowed_origins`、`static_dir`、`fields`（CSV 欄位名）、`log_level`（info／debug／trace）、`log_file`。完整說明、封包格式、逾時訊息、網頁換算範例與除錯記錄請看 [docs/連線與中繼設定.md](../docs/連線與中繼設定.md)。
+設定檔 `relay.json`：`udp_port`、`http_port`、`timeout_ms`、`allowed_origins`、`static_dir`、`fields`（CSV 欄位名）、`log_level`（info／debug／trace）、`log_file`。完整說明、封包格式、逾時訊息、網頁換算範例與除錯記錄請看 [連線與中繼設定](https://github.com/calebweixun/lv-three-games/blob/main/docs/連線與中繼設定.md)。
 
 網頁連線：預設 `ws://localhost:8765/`，用網址參數 `?wsp=埠號` 換埠。`allowed_origins` 必須包含網頁來源（精確比對，沒有 Origin 的連線會被拒絕）。
 
@@ -33,11 +33,11 @@ node relay/tools/sim-t10a.mjs --scenario demo --duration 24
 - `idle` 模擬水平靜止，三軸約為 1.60、1.60、1.93 V，陀螺儀約為 1.35 V，並加入 ADC 雜訊。
 - `demo`（預設）每 24 秒循環，依序平滑改變俯仰、傾斜與轉向，再回到水平。
 - `sweep` 同時以不同週期擺動三個指令軸。
-- `bad` 每十筆混入一筆壞資料，輪流送出少欄位、非數字、空封包與多列封包。
+- `bad` 每十筆混入一筆壞資料，輪流送出少欄位、空封包、多列封包與格式錯誤的 JSON（注意：非數字文字在新版會被當成字串轉送，不算錯誤封包）。
 - `dropout` 固定輸出抬頭姿態，每六秒停送一秒，可在狀態頁觀察逾時歸零與恢復。
 - `keys` 在互動終端機中用 W/S 控制抬頭／低頭、A/D 左／右傾、Q/E 左／右轉。終端機以按鍵重複推估是否仍按住，放開後會在短暫延遲後回正。
 
-模擬器採用 X 向前、Y 向右、Z 向下的機體座標。抬頭時，向下重力在機體 X 上的投影為負，因此模擬 AI4 使用反向極性，配合預設中繼的 pitch 公式。AI5、AI6 分別沿機體 Y、Z，AI1 在右轉時升壓。遊戲的 `src/sensor-map.js` 會把這組模擬資料換算成抬頭、右傾、右轉為正值。實機若量到相反極性，修改 `sensor-map.js` 的增益（改負值）。
+模擬器採用 X 向前、Y 向右、Z 向下的機體座標。抬頭時，向下重力在機體 X 上的投影為負，因此模擬 AI4 使用反向極性，配合網頁 `src/sensor-map.js` 的 pitch 公式（中繼器本身不換算）。AI5、AI6 分別沿機體 Y、Z，AI1 在右轉時升壓。遊戲的 `src/sensor-map.js` 會把這組模擬資料換算成抬頭、右傾、右轉為正值。實機若量到相反極性，修改 `sensor-map.js` 的增益（改負值）。
 
 使用 Node.js 24 在專案根目錄執行 `node relay/tools/e2e.mjs`，可用 UDP 15005 與 HTTP 18080 驗證暫存副本的 `relay/dist/LabRelay.exe`。腳本會在結束後清理暫存副本。
 

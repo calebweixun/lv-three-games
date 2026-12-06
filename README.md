@@ -53,7 +53,7 @@
 |---|---|
 | 鍵盤 | **W / S**（或 ↑ / ↓）上升／下降　**A / D**（或 ← / →）左右移動　**Q / E** 左右傾斜機身 |
 | 手機觸控 | 按住螢幕任意處並拖曳：左右移動、上下升降（出現虛擬搖桿） |
-| T-10A 體感 | 前後傾斜板子＝升降；左右傾斜＝傾斜機身；水平左右旋轉（陀螺儀）＝左右移動 |
+| T-10A 體感 | 前後傾斜板子＝升降；左右傾斜＝機身傾斜並輕微橫移；水平左右旋轉（陀螺儀）＝左右移動 |
 
 其他按鍵：**Esc / P** 暫停（可繼續或回主選單）、**C** 以目前板子姿態重新校正零點。
 
@@ -83,7 +83,7 @@
 4. **確認收到資料**：開啟 <http://localhost:8765/status>，看到「接收中」與最新的 `{"x":…,"y":…,"z":…,"gyro":…}` 即可。
 5. **開遊戲**：開啟 [線上遊戲](https://calebweixun.github.io/lv-three-games/)（用 Chrome 或 Edge），主選單的「感測器（WebSocket）」燈號亮起，握好板子按「開始飛行」。
 
-> **瀏覽器限制**：HTTPS 的線上網頁連 `ws://localhost` 在 Chrome、Edge、Firefox 可用，**Safari 會擋**。手機無法連到電腦上的中繼器，手機只用觸控。
+> **瀏覽器限制**：HTTPS 網頁連 `ws://localhost` 依各瀏覽器規則處理——Chrome、Edge、Firefox 一般允許（localhost 視為安全來源），Safari 通常會擋；上課前請在教室使用的瀏覽器先實測。手機無法連到電腦上的中繼器，手機只用觸控。
 >
 > **8765 埠被占用？** 改 `relay.json` 的 `http_port`（例如 8766），遊戲網址加 `?wsp=8766`。
 
@@ -289,7 +289,7 @@ python -m http.server 8000       # 或 npx serve、VS Code Live Server
 ### 測試
 
 ```powershell
-node --check src/*.js                                               # 語法檢查
+Get-ChildItem src*.js | ForEach-Object { node --check $_.FullName }   # 語法檢查
 node --experimental-vm-modules tests/game-v2.test.mjs               # 難度、生成、飛彈、防掛機
 node --experimental-vm-modules tests/config-ws.test.mjs             # WebSocket 設定、換算、零點校正
 node relay/tools/e2e.mjs                                            # 中繼器端對端（用暫存副本與 15005／18080 埠）

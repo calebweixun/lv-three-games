@@ -31,18 +31,20 @@ Three.js：`import * as THREE from 'three'`，index.html 的 importmap 指向
 export function createInput(options?) -> {   // options 僅供測試注入
   get(): { pitch, yaw, roll },   // 已平滑；單位「度」，範圍 -90..90
   wsState(): 'connected'|'connecting'|'disconnected',
-  wsRaw(): { pitch, yaw, roll } | null,  // 最後一筆原始 WS 值（供燈號區顯示）
+  wsRaw(): { pitch, yaw, roll } | null,  // 最後一筆經 sensor-map 換算後的 WS 值（供燈號區顯示）；逾時為 null
+  calibrate(): boolean,          // 以最近 0.5 秒平均姿態為感測器零點；無資料回傳 false
   setEnabled(bool),              // false 時 get() 回傳 0,0,0（主畫面忽略輸入）
 }
 ```
 - 鍵盤：W/↑ = pitch +（機頭上仰），S/↓ = pitch −；A/← = yaw −（向左），D/→ = yaw +；Q = roll −，E = roll +。
   按住時目標值 ±45°，放開回 0；以 lerp 平滑（係數約 6/秒，用 dt 計算）。
-- WebSocket：連線位置與重連間隔見附錄，訊息 JSON `{"pitch":0,"yaw":0,"roll":0}`（度）。
-  斷線後自動重連，不影響鍵盤。收到的值 clamp 到 ±90，死區 ±3°，lerp 平滑。
+- WebSocket：連線位置與重連間隔見附錄。中繼器轉送的是 LabVIEW 的**原始資料**（例如 `{"x":1.6,"y":1.6,"z":1.93,"gyro":1.35}`，單位 V），
+  由 `src/sensor-map.js` 的 `mapSensor()` 換算成 `{pitch,yaw,roll}`（度）；若訊息本身已含 pitch/roll/yaw 則直接使用。
+  斷線後自動重連，不影響鍵盤。換算結果相對零點、clamp 到 ±90，死區 ±3°，lerp 平滑。
 - 觸控：浮動搖桿，拖曳半徑 60 CSS px 為滿量 ±45°。遊戲啟用輸入時即可使用。
 - **鍵盤、WS 與觸控搖桿同時有輸入時，每軸取絕對值最大者。**
 - **語意（重要）**：`yaw` 是「左右移動指令」，不是機頭角度。Yaw 的 WS 來源是陀螺儀**角速度**，
-  由中繼端換算成 ±90 的指令值；遊戲端把 yaw/45（clamp ±1）當作橫向速度比例。
+  由 `sensor-map.js` 換算成 ±90 的指令值；遊戲端把 yaw/45（clamp ±1）當作橫向速度比例。
 - 連線失敗不得拋出未捕捉例外（console 靜默處理）。
 
 ## 飛行物理（在 src/main.js）
