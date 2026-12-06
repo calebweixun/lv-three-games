@@ -1,4 +1,4 @@
 {
-  "ws_url": "ws://localhost:8765/",
+  "ws_port": 8765,
   "reconnect_ms": 2000
 }

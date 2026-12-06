@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { attitudeToVolts } from './sim-t10a.mjs';
+import { mapSensor } from '../../src/sensor-map.js';
 
 const HOST = '127.0.0.1';
 const UDP_PORT = 15005;
@@ -51,15 +52,13 @@ function readFrames(socket, head, arrivedAt) {
   function parse(chunk) {
     try {
       pending = Buffer.concat([pending, chunk]);
-      // 中繼每則訊息只送三個數字，JSON 足以放在一個短文字框架。
+      // 測試訊息都很短，JSON 放得進一個未遮罩的短文字框架。
       while (pending.length >= 2) {
         assert.equal(pending[0], 0x81, '預期收到完整的文字框架');
         const size = pending[1];
         assert.ok(size < 126, '預期收到未遮罩的短框架');
         if (pending.length < size + 2) break;
         const message = JSON.parse(pending.subarray(2, size + 2).toString('utf8'));
-        assert.deepEqual(Object.keys(message).sort(), ['pitch', 'roll', 'yaw']);
-        assert.ok(Object.values(message).every(Number.isFinite), '所有輸出須為有限數字');
         arrivedAt.set(message, performance.now());
         messages.push(message);
         pending = pending.subarray(size + 2);
@@ -115,7 +114,8 @@ async function statusPage() {
 }
 
 const near = (value, expected, tolerance) => Math.abs(value - expected) <= tolerance;
-const neutral = message => Object.values(message).every(value => value === 0);
+const neutral = message => message._timeout === true;
+const attitude = message => (message._timeout ? null : mapSensor(message));
 const temporary = await mkdtemp(join(tmpdir(), 'labrelay-e2e-'));
 let relay;
 let relayClosed;
@@ -143,7 +143,6 @@ try {
   socket = connection.socket;
   const arrivedAt = new WeakMap();
   const frames = readFrames(socket, connection.head, arrivedAt);
-  await waitFor(() => frames()[0], '初始 WebSocket 訊息');
 
   udp = createSocket('udp4');
   const cases = [
@@ -161,11 +160,24 @@ try {
     const packet = volts.map(value => value.toFixed(4)).join(',');
     const index = frames().length;
     await new Promise((resolve, reject) => udp.send(packet, UDP_PORT, HOST, error => error ? reject(error) : resolve()));
-    const message = await waitFor(() => frames()[index], label);
-    assert.ok(check(message), `${label}輸出不符：${JSON.stringify(message)}`);
-    console.log(`通過 ${label}｜${JSON.stringify(message)}`);
+    const raw = await waitFor(() => frames()[index], label);
+    assert.deepEqual(Object.keys(raw), ['x', 'y', 'z', 'gyro'], '中繼應原樣轉送電壓欄位');
+    assert.ok(volts.every((value, i) => near(Object.values(raw)[i], Number(value.toFixed(4)), 1e-9)), '中繼不得改動電壓值');
+    const message = mapSensor(raw);
+    assert.ok(check(message), `${label}換算不符：${JSON.stringify(message)}`);
+    console.log(`通過 ${label}｜原始 ${JSON.stringify(raw)}｜網頁換算 ${JSON.stringify(message)}`);
   }
-  console.log('通過 7 組姿態電壓皆在 0～10 V');
+  console.log('通過 7 組姿態電壓皆在 0～10 V，中繼原樣轉送');
+
+  // 布林、字串、陣列：CSV 自動辨識型別，JSON 原樣轉送。
+  const sendText = text => new Promise((resolve, reject) => udp.send(text, UDP_PORT, HOST, error => error ? reject(error) : resolve()));
+  let index = frames().length;
+  await sendText('1,true,hi,2.5');
+  assert.deepEqual(await waitFor(() => frames()[index], 'CSV 型別'), { x: 1, y: true, z: 'hi', gyro: 2.5 });
+  index = frames().length;
+  await sendText('{"axes":[1,2,3],"button":false,"mode":"boost"}');
+  assert.deepEqual(await waitFor(() => frames()[index], 'JSON 型別'), { axes: [1, 2, 3], button: false, mode: 'boost' });
+  console.log('通過 CSV 自動辨識布林/字串/數字，JSON 的陣列/布林/字串原樣轉送');
 
   const beforeBad = frames().length;
   await testSim('bad', 1.1, async () => {
@@ -179,7 +191,7 @@ try {
   const beforeDropout = frames().length;
   let quietMs;
   await testSim('dropout', 6.4, async () => {
-    const pitched = message => near(message.pitch, 30, 3);
+    const pitched = message => near(attitude(message)?.pitch ?? 0, 30, 3);
     const first = await waitFor(() => {
       const index = frames().findIndex((message, i) => i >= beforeDropout && pitched(message));
       return index < 0 ? null : index + 1;
@@ -192,11 +204,16 @@ try {
     quietMs = arrivedAt.get(messages[expired - 1]) - arrivedAt.get(messages[expired - 2]);
     // 用客戶端收訊時間估算，預留 25 ms 給作業系統排程與封包轉送。
     assert.ok(quietMs >= config.timeout_ms - 25, `中繼過早歸零：${Math.round(quietMs)} ms`);
-    assert.match(await statusPage(), /已逾時，使用中立值/);
+    assert.match(await statusPage(), /已逾時/);
     await waitFor(() => frames().slice(expired).some(pitched), 'dropout 恢復傳送');
   });
-  console.log(`通過 dropout｜逾時設定 ${config.timeout_ms} ms，約 ${Math.round(quietMs)} ms 後三軸歸零，恢復傳送後更新`);
-  console.log(`通過全部 ${frames().length} 筆 WebSocket 訊息皆為合法 JSON，且只有 pitch、roll、yaw 三個有限數字`);
+  console.log(`通過 dropout｜逾時設定 ${config.timeout_ms} ms，約 ${Math.round(quietMs)} ms 後網頁收到歸零通知，恢復傳送後更新`);
+  console.log(`通過全部 ${frames().length} 筆 WebSocket 訊息皆為合法 JSON`);
+  const logText = await readFile(join(temporary, 'relay.log'), 'utf8');
+  for (const keyword of ['LabRelay 啟動', '網頁已連線', '丟棄無效封包', '逾時', '資料恢復傳送']) {
+    assert.ok(logText.includes(keyword), `記錄檔缺少「${keyword}」`);
+  }
+  console.log('通過 relay.log 含啟動、連線、無效封包、逾時、恢復等記錄');
 } catch (error) {
   console.error(error);
   if (relayLog) console.error(relayLog.trim());

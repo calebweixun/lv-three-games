@@ -13,7 +13,33 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func TestRelay(t *testing.T) {
+func TestParsePacket(t *testing.T) {
+	fields := []string{"x", "ok", "name", "gyro"}
+	for _, tc := range []struct{ packet, want string }{
+		{"1.6,true,hello,-0.5", `{"x":1.6,"ok":true,"name":"hello","gyro":-0.5}`},
+		{"1.6,FALSE,\"a,b\",", `{"x":1.6,"ok":false,"name":"a,b","gyro":null}`},
+		{" 1,2,3,4\r\n", `{"x":1,"ok":2,"name":3,"gyro":4}`},
+		{"1,nan,inf,x", `{"x":1,"ok":"nan","name":"inf","gyro":"x"}`},
+		{`{"a": [1, 2, 3], "b": true, "s": "x"}`, `{"a":[1,2,3],"b":true,"s":"x"}`},
+		{`[1, "two", false]`, `[1,"two",false]`},
+	} {
+		got, err := parsePacket([]byte(tc.packet), fields)
+		if err != nil || string(got) != tc.want {
+			t.Fatalf("%q → %s %v，預期 %s", tc.packet, got, err, tc.want)
+		}
+	}
+	// 未設定 fields：自動命名，不檢查欄位數。
+	if got, err := parsePacket([]byte("1,2"), nil); err != nil || string(got) != `{"v0":1,"v1":2}` {
+		t.Fatalf("自動命名：%s %v", got, err)
+	}
+	for _, packet := range []string{"", "  \n", "1,2,3", "1,2,3,4,5", "1,2,3,4\n5,6,7,8", `{"a":`, `[1,2`} {
+		if _, err := parsePacket([]byte(packet), fields); err == nil {
+			t.Fatalf("錯誤封包未被拒絕：%q", packet)
+		}
+	}
+}
+
+func TestShippedConfig(t *testing.T) {
 	data, err := os.ReadFile("relay.json")
 	if err != nil {
 		t.Fatal(err)
@@ -25,71 +51,43 @@ func TestRelay(t *testing.T) {
 	if err := cfg.validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		packet, field string
-		sign          int
-	}{
-		{"1.6,1.6,1.9,1.35", "pitch", 0},
-		{"1.7,1.6,1.9,1.35", "pitch", 1},
-		{"1.6,1.7,1.9,1.35", "roll", 1},
-		{"1.6,1.6,1.9,1.45", "yaw", 1},
-		{"1.6,1.6,1.9,1.25", "yaw", -1},
-	} {
-		_, out, err := cfg.convert([]byte(tc.packet))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if tc.sign == 0 && out[tc.field] != 0 || tc.sign > 0 && out[tc.field] <= 0 || tc.sign < 0 && out[tc.field] >= 0 {
-			t.Fatalf("%s: %v", tc.packet, out)
-		}
+	if err := (config{UDPPort: 1, HTTPPort: 2, TimeoutMS: 3, Fields: []string{"a", "a"}}).validate(); err == nil {
+		t.Fatal("重複欄位名稱未被拒絕")
 	}
-	for _, packet := range []string{"1,2,3", "1,2,3,NaN", "1,2,3,Inf", "1,2,3,4\n5,6,7,8", "1,2,3,no"} {
-		if _, _, err := cfg.convert([]byte(packet)); err == nil {
-			t.Fatalf("錯誤封包未被拒絕：%q", packet)
-		}
+	if err := (config{UDPPort: 1, HTTPPort: 2, TimeoutMS: 3, LogLevel: "loud"}).validate(); err == nil {
+		t.Fatal("無效 log_level 未被拒絕")
 	}
-	// 第五欄和新輸出完全由設定決定。
-	cfg.Inputs = append(cfg.Inputs, inputConfig{Name: "extra", Gain: 2})
-	cfg.Outputs["extra_out"] = outputConfig{Type: "direct", Source: "extra", Gain: 1, Min: -100, Max: 100}
-	if err := cfg.validate(); err != nil {
-		t.Fatal(err)
-	}
-	_, out, err := cfg.convert([]byte("1.6,1.6,1.9,1.35,5"))
-	if err != nil || out["extra_out"] != 10 {
-		t.Fatalf("第五欄：%v %v", out, err)
-	}
-	cfg.Inputs = cfg.Inputs[:4]
-	delete(cfg.Outputs, "extra_out")
+}
 
-	r := &relay{config: cfg, clients: make(map[*client]bool), timedOut: true}
-	r.output = r.neutral()
+func TestRelayEndToEnd(t *testing.T) {
+	cfg := config{UDPPort: 1, HTTPPort: 2, TimeoutMS: 100, AllowedOrigins: []string{"http://ok.test"}, Fields: []string{"x", "flag"}}
+	r := &relay{config: cfg, level: levelTrace, clients: make(map[*client]bool)}
 	server := httptest.NewServer(http.HandlerFunc(r.websocket))
 	defer server.Close()
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
-	badHeader := http.Header{"Origin": []string{"https://example.invalid"}}
-	if c, resp, err := websocket.DefaultDialer.Dial(wsURL, badHeader); err == nil {
+	if c, resp, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Origin": {"https://bad.test"}}); err == nil {
 		c.Close()
 		t.Fatal("錯誤 Origin 被允許")
 	} else if resp == nil || resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("錯誤 Origin：%v %v", resp, err)
 	}
-	header := http.Header{"Origin": []string{cfg.AllowedOrigins[0]}}
-	ws, _, err := websocket.DefaultDialer.Dial(wsURL, header)
+	if c, _, err := websocket.DefaultDialer.Dial(wsURL, nil); err == nil {
+		c.Close()
+		t.Fatal("缺少 Origin 被允許")
+	}
+	ws, _, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Origin": {"http://ok.test"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ws.Close()
-	read := func() map[string]float64 {
+	read := func() string {
 		t.Helper()
 		ws.SetReadDeadline(time.Now().Add(2 * time.Second))
-		var v map[string]float64
-		if err := ws.ReadJSON(&v); err != nil {
+		_, msg, err := ws.ReadMessage()
+		if err != nil {
 			t.Fatal(err)
 		}
-		return v
-	}
-	if read()["yaw"] != 0 {
-		t.Fatal("初始輸出非中立值")
+		return string(msg)
 	}
 	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
 	if err != nil {
@@ -102,28 +100,20 @@ func TestRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sender.Close()
-	if _, err := sender.Write([]byte("1.6,1.6,1.9,1.45")); err != nil {
-		t.Fatal(err)
+	sender.Write([]byte("1.5,true"))
+	if got := read(); got != `{"x":1.5,"flag":true}` {
+		t.Fatalf("轉送內容：%s", got)
 	}
-	if read()["yaw"] <= 0 {
-		t.Fatal("UDP 未送達 WebSocket")
-	}
+	sender.Write([]byte("oops"))
+	time.Sleep(50 * time.Millisecond)
 	r.mu.Lock()
 	last := r.last
-	r.mu.Unlock()
-	r.accept([]byte("bad"))
-	r.mu.Lock()
-	if r.invalid != 1 || !r.last.Equal(last) {
-		t.Fatal("壞包改變有效封包時間")
+	if r.invalid != 1 || r.valid != 1 || r.lastError == "" {
+		t.Fatalf("計數錯誤：valid=%d invalid=%d", r.valid, r.invalid)
 	}
 	r.mu.Unlock()
 	r.expire(last.Add(time.Duration(cfg.TimeoutMS) * time.Millisecond))
-	if read()["yaw"] != 0 {
-		t.Fatal("逾時未歸零")
+	if got := read(); got != timeoutMessage {
+		t.Fatalf("逾時訊息：%s", got)
 	}
-	r.mu.Lock()
-	if !r.timedOut || r.valid != 1 {
-		t.Fatal("狀態計數錯誤")
-	}
-	r.mu.Unlock()
 }

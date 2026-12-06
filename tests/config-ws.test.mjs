@@ -5,6 +5,7 @@ import { setImmediate } from 'node:timers/promises';
 import { createContext, SourceTextModule } from 'node:vm';
 
 const source = await readFile(new URL('../src/input.js', import.meta.url), 'utf8');
+const sensorSource = await readFile(new URL('../src/sensor-map.js', import.meta.url), 'utf8');
 const DEFAULT_URL = 'ws://localhost:8765/';
 const CONFIG_URL = 'ws://127.0.0.1:18080/';
 const QUERY_URL = 'wss://example.test/relay';
@@ -31,7 +32,7 @@ async function createHarness({ search = '', protocol = 'http:', config, fetchImp
     setTimeout: (callback, ms) => timers.push({ callback, ms }),
   });
   const module = new SourceTextModule(source, { context });
-  await module.link(() => {});
+  await module.link(async () => new SourceTextModule(sensorSource, { context }));
   await module.evaluate();
   let time = 0;
   const input = module.namespace.createInput({ config, now: () => time });
@@ -108,4 +109,37 @@ test('fetch 失敗、404、JSON 解析失敗及 file:// 都使用預設網址', 
     assert.ok(harness.pressW() > 0);
     if (options.protocol === 'file:') assert.deepEqual(harness.requests, []);
   }
+});
+
+test('?wsp 只改本機埠號，優先於其他來源，無效值回到下一順位', async () => {
+  const config = { ws_url: CONFIG_URL, ws_port: 9000 };
+  const wsp = await createHarness({ search: '?wsp=8766&ws=' + encodeURIComponent(QUERY_URL), config });
+  assert.equal(wsp.sockets[0].url, 'ws://localhost:8766/');
+  for (const bad of ['0', '65536', 'abc', '80.5', '']) {
+    const harness = await createHarness({ search: '?wsp=' + bad, config: { ws_port: 9000 } });
+    assert.equal(harness.sockets[0].url, 'ws://localhost:9000/', bad);
+  }
+  const fromPort = await createHarness({ config: { ws_port: 9001 } });
+  assert.equal(fromPort.sockets[0].url, 'ws://localhost:9001/');
+  const disabled = await createHarness({ search: '?wsp=8766', config: { ws_url: '' } });
+  assert.equal(disabled.sockets[0].url, 'ws://localhost:8766/');
+});
+
+test('原始電壓經 sensor-map 換算；逾時訊息歸零；不適用的資料被忽略', async () => {
+  const harness = await createHarness({ config: { ws_port: 8765 } });
+  const socket = harness.sockets[0];
+  const send = data => socket.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(data) }));
+  assert.equal(harness.input.wsRaw(), null);
+  send({ x: 1.6, y: 1.6, z: 1.93, gyro: 1.35 });
+  const level = harness.input.wsRaw();
+  assert.ok(Math.abs(level.pitch) < 1e-9 && Math.abs(level.roll) < 1e-9 && level.yaw === 0);
+  send({ x: 1.7, y: 1.6, z: 1.93, gyro: 1.45 });
+  const tilted = harness.input.wsRaw();
+  assert.ok(tilted.pitch > 5 && tilted.yaw > 0, JSON.stringify(tilted));
+  send({ x: 'bad', y: true, z: [1], gyro: null });
+  assert.equal(JSON.stringify(harness.input.wsRaw()), JSON.stringify(tilted), '不適用的資料不改變狀態');
+  send({ pitch: 10, roll: -5, yaw: 3 });
+  assert.equal(JSON.stringify(harness.input.wsRaw()), JSON.stringify({ pitch: 10, yaw: 3, roll: -5 }));
+  send({ _timeout: true });
+  assert.equal(harness.input.wsRaw(), null);
 });

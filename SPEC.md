@@ -172,6 +172,8 @@ export function storageMode() -> 'server'|'local'
 
 ## 附錄：遊戲 WebSocket 連線設定
 
-遊戲從根目錄的 `config.json` 讀取 `ws_url` 與 `reconnect_ms`。連線網址依序取有效的 `?ws=ws://…` 查詢參數、設定檔的 `ws_url`、預設的 `ws://localhost:8765/`。網址須以 `ws://` 或 `wss://` 開頭。設定檔的 `ws_url` 若為空字串且沒有有效的查詢參數，遊戲會停用 WebSocket。
+遊戲從根目錄的 `config.json` 讀取 `ws_port`（預設 8765）、`ws_url`（進階）與 `reconnect_ms`。連線網址依序取有效的 `?wsp=埠號`（連 `ws://localhost:埠號/`）、`?ws=ws://…`、設定檔的 `ws_url`、設定檔的 `ws_port`、預設的 `ws://localhost:8765/`。`ws_url` 為空字串且沒有有效的查詢參數時，遊戲停用 WebSocket。
+
+中繼器只原樣轉送資料（CSV 單列或 JSON，型別自動辨識），不做換算；收到的每則訊息由 `src/sensor-map.js` 的 `mapSensor(data)` 換算成 `{pitch, roll, yaw}`（回傳 null 代表忽略），逾時訊息 `{"_timeout":true}` 會使感測器指令歸零。
 
 `reconnect_ms` 預設為 2000 毫秒，數值限制在 500～30000 毫秒。從 `file://` 開啟、讀取或解析失敗時，遊戲會靜默使用預設設定。鍵盤與觸控可在設定載入期間使用。

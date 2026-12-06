@@ -1,3 +1,5 @@
+import { mapSensor } from './sensor-map.js';
+
 const AXES = ['pitch', 'yaw', 'roll'];
 const KEY_BINDINGS = {
   pitch: [['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']],
@@ -9,11 +11,16 @@ const CONTROL_KEYS = new Set(Object.values(KEY_BINDINGS).flat(2));
 const MAX_ANGLE = 45;      // 觸控搖桿的滿量角度（度）
 const DEADZONE = 3;        // 死區（度），與 WS 一致
 const STICK_RADIUS = 60;   // 虛擬搖桿滿量位移（CSS px）
-const DEFAULT_WS_URL = 'ws://localhost:8765/';
+const DEFAULT_WS_PORT = 8765;
 const DEFAULT_RECONNECT_MS = 2000;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const deadzone = value => (Math.abs(value) <= DEADZONE ? 0 : value);
+
+/** 埠號必須是 1～65535 的整數字串。 */
+function validPort(value) {
+  return typeof value === 'string' && /^[0-9]{1,5}$/.test(value) && Number(value) >= 1 && Number(value) <= 65535;
+}
 
 function validWebSocketUrl(value) {
   if (typeof value !== 'string' || !/^wss?:\/\//.test(value) || value.includes('#')) return false;
@@ -140,7 +147,7 @@ export function createInput({
 
   // ---------------- WebSocket ----------------
 
-  let wsUrl = DEFAULT_WS_URL;
+  let wsUrl = `ws://localhost:${DEFAULT_WS_PORT}/`;
   let reconnectMs = DEFAULT_RECONNECT_MS;
 
   async function startSocket() {
@@ -153,10 +160,18 @@ export function createInput({
         // 設定檔無法讀取或解析時，沿用預設值。
       }
     }
-    const queryUrl = new URLSearchParams(win.location?.search).get('ws');
+    // 網址優先順序：?wsp=埠號（本機）> ?ws=完整網址 > config.json 的 ws_url > ws_port > 預設 8765
+    const params = new URLSearchParams(win.location?.search);
+    const queryPort = params.get('wsp');
+    const queryUrl = params.get('ws');
     const configuredUrl = settings?.ws_url;
-    if (validWebSocketUrl(queryUrl)) wsUrl = queryUrl;
+    const configuredPort = settings?.ws_port;
+    if (validPort(queryPort)) wsUrl = `ws://localhost:${queryPort}/`;
+    else if (validWebSocketUrl(queryUrl)) wsUrl = queryUrl;
     else if (configuredUrl === '' || validWebSocketUrl(configuredUrl)) wsUrl = configuredUrl;
+    else if (Number.isInteger(configuredPort) && configuredPort >= 1 && configuredPort <= 65535) {
+      wsUrl = `ws://localhost:${configuredPort}/`;
+    }
     if (Number.isFinite(settings?.reconnect_ms)) {
       reconnectMs = clamp(settings.reconnect_ms, 500, 30000);
     }
@@ -189,9 +204,22 @@ export function createInput({
       } catch {
         return;
       }
-      if (!message || !AXES.every(axis => Number.isFinite(message[axis]))) return;
+      // 中繼器逾時（LabVIEW 停止送資料）：感測器指令歸零。
+      if (message && message._timeout === true) {
+        raw = null;
+        socketInput = null;
+        return;
+      }
+      // 換算（偏移、公式）在 sensor-map.js；回傳 null 代表這則資料不適用，直接忽略。
+      let mapped = null;
+      try {
+        mapped = mapSensor(message);
+      } catch (error) {
+        console.warn('sensor-map.js 換算失敗：', error);
+      }
+      if (!mapped || !AXES.every(axis => Number.isFinite(mapped[axis]))) return;
 
-      const { pitch, yaw, roll } = message;
+      const { pitch, yaw, roll } = mapped;
       raw = { pitch, yaw, roll };
       // 保留原始值給 HUD，飛行指令另外套用死區與限幅。
       socketInput = {};
