@@ -165,12 +165,15 @@ function createScenery(scene) {
 
 export function createWorld(canvas) {
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(HORIZON_COLOR, 55, 285);
+  const FOG_NEAR = 55;
+  const FOG_FAR = 285;
+  scene.fog = new THREE.Fog(HORIZON_COLOR, FOG_NEAR, FOG_FAR);
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
   // 手機（粗略指標）關閉抗鋸齒以省 GPU；解析度倍率上限在 resize() 內限制為 2
   const isMobile = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile });
-  scene.add(new THREE.HemisphereLight(0xe5f6ff, 0xc5a995, 1.55));
+  const hemisphere = new THREE.HemisphereLight(0xe5f6ff, 0xc5a995, 1.55);
+  scene.add(hemisphere);
   const sun = new THREE.DirectionalLight(0xfff3d9, 2);
   sun.position.set(-12, 20, 8);
   scene.add(sun);
@@ -235,6 +238,24 @@ export function createWorld(canvas) {
     camera.updateProjectionMatrix();
   }
 
+  const clearColor = new THREE.Color(HORIZON_COLOR);
+  const stormColor = new THREE.Color(0x6b7482);
+  const skyTint = new THREE.Color(0x7d8794);
+
+  /**
+   * 亂流視線變差：level 0～1。霧拉近並變灰、天空與光線變暗。
+   * fogFar 是 level=1 時的霧終點（越小越看不遠）。
+   */
+  function setStorm(level, fogFar = 140) {
+    const t = THREE.MathUtils.clamp(level, 0, 1);
+    scene.fog.near = THREE.MathUtils.lerp(FOG_NEAR, 12, t);
+    scene.fog.far = THREE.MathUtils.lerp(FOG_FAR, fogFar, t);
+    scene.fog.color.copy(clearColor).lerp(stormColor, t);
+    sky.material.color.setRGB(1, 1, 1).lerp(skyTint, t);
+    hemisphere.intensity = 1.55 * (1 - 0.3 * t);
+    sun.intensity = 2 * (1 - 0.5 * t);
+  }
+
   function setShield(visible) {
     shield.visible = visible;
   }
@@ -265,5 +286,5 @@ export function createWorld(canvas) {
   window.addEventListener('resize', resize);
   resize();
   camera.lookAt(lookOffset);
-  return { scene, camera, renderer, plane, update, setFov, setShield, shake, render, resize };
+  return { scene, camera, renderer, plane, update, setFov, setShield, setStorm, shake, render, resize };
 }

@@ -187,5 +187,5 @@ export function storageMode() -> 'server'|'local'
 
 ## 附錄：亂流與飛彈頻率（難度表）
 
-- `DIFFICULTY[*].turbulence`：`{minGap, maxGap, duration, strength}`。簡單為 `null`（無亂流）；普通每 12～20 秒一陣、6 秒、推擠強度 7；困難每 7～11 秒一陣、9 秒、強度 12。亂流期間 `audio.setStorm(level)` 播放循環噪音（低頻轟隆聲＋忽強忽弱的風聲），隨淡入淡出變化，暫停或結束時關閉。亂流期間飛機被兩組不同頻率的正弦推擠（x 為主、y 約 0.7 倍），伴隨側傾與鏡頭抖動，前後 0.6 秒淡入淡出，開始時顯示「⚠ 亂流來襲！」。
+- `DIFFICULTY[*].turbulence`：`{minGap, maxGap, duration, strength}`。簡單為 `null`（無亂流）；普通每 12～20 秒一陣、6 秒、推擠強度 10；困難每 7～11 秒一陣、9 秒、強度 16。亂流同時：霧拉近變灰、天空與光線變暗（`world.setStorm(level, fogFar)`，普通 fogFar 150、困難 105）、操控靈敏度降低（`sluggish` 普通 0.3、困難 0.5）、每 0.7～1.6 秒一次突發猛推（`kick`）。亂流期間 `audio.setStorm(level)` 播放循環噪音（低頻轟隆聲＋忽強忽弱的風聲），隨淡入淡出變化，暫停或結束時關閉。亂流期間飛機被兩組不同頻率的正弦推擠（x 為主、y 約 0.7 倍），伴隨側傾與鏡頭抖動，前後 0.6 秒淡入淡出，開始時顯示「⚠ 亂流來襲！」。
 - 飛彈機率（`startMissile`→`maxMissile`）：簡單 0.2→0.45、普通 0.35→0.65、困難 0.5→0.8；`salvo` 為連射機率（再多一顆稍後 18 單位出現的飛彈）：簡單 0.1、普通 0.3、困難 0.5。

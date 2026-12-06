@@ -152,7 +152,7 @@ export function setStorm(level) {
       if (level <= 0) return;
       storm = createStorm();
     }
-    const target = muted ? 0 : Math.max(0, Math.min(1, level)) * 0.5;
+    const target = muted ? 0 : Math.max(0, Math.min(1, level)) * 0.22;
     storm.master.gain.setTargetAtTime(target, context.currentTime, 0.15);
   } catch {
     // 音訊失敗不影響遊戲。
